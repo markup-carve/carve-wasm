@@ -119,6 +119,13 @@ test('C2-T-005 importDocument imports HTML', () => {
   assert.deepEqual(imported.diagnostics, [])
 })
 
+test('C2-T-005 importDocument forwards its options', () => {
+  const html = '<p>a<!-- c -->b</p>'
+  assert.equal(wasm.importDocument(html, 'html').source, 'ab\n')
+  assert.equal(wasm.importDocument(html, 'html', { rawHtml: true }).source, 'a`<!-- c -->`{=html}b\n')
+  assert.throws(() => wasm.importDocument(html, 'html', { unknown: true }), { name: 'CarveOptionError' })
+})
+
 test('C2-X-039 standard extensions are selected by name', () => {
   assert.ok(wasm.extensions().includes('carve.tabs'))
   for (const name of wasm.extensions()) wasm.render('Hi', { extensions: [name] })
