@@ -11,7 +11,7 @@ their own.
 
 ### Breaking
 
-- Building the binding now requires Rust 1.88 or newer, matching its engine (markup-carve/carve-rs#4444, #204).
+- Building the binding now requires Rust 1.89 or newer, matching its engine (#204).
 - Port the WASM binding to the Carve 0.2 Rust engine and its JSON call boundary. Parsing, rendering, lint and tree JSON now use the 0.2 option, diagnostic and AST contracts (#200).
 - Keep the Markdown, plain text and ANSI writer entry points, now backed by the registered 0.2 writers (#200).
 

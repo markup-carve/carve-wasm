@@ -2,7 +2,7 @@
 
 This branch binds the unreleased Carve 0.2 Rust engine to WebAssembly for Node and browsers. The Rust engine is pinned to an exact carve-rs commit. There is no 0.2 registry release yet.
 
-Building this branch requires Rust 1.88 or newer.
+Building this branch requires Rust 1.89 or newer.
 
 ## Use
 
