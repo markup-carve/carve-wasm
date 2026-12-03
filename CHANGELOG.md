@@ -25,6 +25,7 @@ their own.
 - Source calls expand `{{ file.crv }}` includes through a synchronous host resolver passed as `includes`, alone or as `{ resolver, file, depth, bytes }`; the engine's include rules, limits and diagnostics apply (#211).
 - `selectIncludeRegion`, `parseSnapshot`, `reparse` and `ParserSession` work again on 0.2, and `toHtmlWithRenderers` takes JS renderers and transforms (#212).
 - `toProseMirror`, `fromProseMirror`, `fromProseMirrorWithReport` and `proseMirrorToCarve` bind the 0.2 ProseMirror bridge, behind the default `prosemirror` feature (#213).
+- `importDocument(source, from, options)` passes import options to the engine, such as the HTML node budget `maxNodes` (#220).
 
 ## [0.1.12] - 2026-11-12
 
