@@ -511,7 +511,7 @@ pub fn apply_source_patch(source: &str, patch: JsValue) -> Result<String, JsValu
 
 #[wasm_bindgen(js_name = version)]
 pub fn version() -> String {
-    "0.2 development".to_string()
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 #[cfg(all(test, feature = "ast-json"))]

@@ -9,6 +9,10 @@ their own.
 
 ## [Unreleased]
 
+### Fixes
+
+- `version()` returns the package version again instead of `0.2 development`.
+
 ## [0.2.0] - 2026-12-04
 
 ### Breaking
