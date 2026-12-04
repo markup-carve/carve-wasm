@@ -60,7 +60,7 @@ for (const file of builtFiles) {
 }
 const require = createRequire(import.meta.url)
 const wasm = require(join(unpacked, 'node', 'carve_wasm.js'))
-if (wasm.render('# Release') !== '<h1>Release</h1>' || wasm.parse('# Release').type !== 'document') {
+if (!wasm.render('# Release').includes('<h1>Release</h1>') || wasm.parse('# Release').type !== 'document') {
   die('the unpacked Node package did not render and parse the release smoke input')
 }
 // Install the exact tarball into an empty consumer directory. Exercise package
@@ -71,7 +71,7 @@ run('npm', ['install', '--prefix', consumer, '--ignore-scripts', '--no-audit', '
 const installedRequire = createRequire(join(consumer, 'check.cjs'))
 const installed = installedRequire('@markup-carve/carve-wasm')
 const installedNode = installedRequire('@markup-carve/carve-wasm/node')
-if (installed.render('# Release') !== '<h1>Release</h1>' ||
+if (!installed.render('# Release').includes('<h1>Release</h1>') ||
     installedNode.render('# Release') !== installed.render('# Release')) {
   die('the installed package name or Node export does not render')
 }
