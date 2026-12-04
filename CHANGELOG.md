@@ -11,7 +11,7 @@ their own.
 
 ### Fixes
 
-- `version()` returns the package version again instead of `0.2 development`.
+- `version()` returns the package version again instead of `0.2 development` (#223).
 
 ## [0.2.0] - 2026-12-04
 
