@@ -28,6 +28,10 @@ The binding uses the Rust engine's JSON boundary. Calls use 0.2 names, options a
 
 `write` accepts `html`, `carve`, `markdown`, `plain`, or `ansi` as a target. The writer calls read format options such as `alignTables` and `normalize`; render policy options such as `rawHtml` belong to `render` and `renderWithDiagnostics`. The Rust engine refuses options that a call does not read.
 
+The engine also provides the navigation extensions for heading numbers, permalinks, tables of contents, external links, and autolinks. Its standard extensions include `carve.details`, `carve.mathBlock`, `carve.glossary`, `carve.tabs`, and the `carve.fencedRender.*` diagram presets. Use `extensions()` to list the bundled names. Set `renderers: { name: 'standard' }` to use a standard renderer.
+
+The 0.2 engine imports HTML, Markdown, GFM, and Djot through `importDocument`. For Markdown, use `importDocument(source, 'markdown')` or `'gfm'`; for Djot, use `importDocument(source, 'djot')`. Markdown, GFM, and Djot import behavior is outside the Carve spec. BBCode import is available in carve-js, not in this binding. The local `applySourcePatch` utility still works with UTF-8 byte offsets.
+
 ## Rendering policy
 
 `rawHtml` defaults to false. The engine's `urlPolicy` default denies unsafe schemes. To allow raw HTML for trusted source only:
