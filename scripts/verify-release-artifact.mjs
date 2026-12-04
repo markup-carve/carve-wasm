@@ -43,20 +43,19 @@ console.log(`release gate: ${meta.entryCount} file(s), ${meta.unpackedSize} byte
 run('tar', ['-xzf', tarball, '-C', workDir])
 if (!existsSync(unpacked)) die(`the tarball did not unpack to ${unpacked}`)
 
-const shipped = new Set(readdirSync(unpacked))
-const required = ['package.json', 'carve_wasm.js', 'carve_wasm_bg.js', 'carve_wasm_bg.wasm', 'carve_wasm.d.ts', 'node', 'web', 'render', 'examples']
-const nested = ['examples/offsets.mjs', 'examples/offsets.d.ts', 'render/carve_wasm_bg.wasm']
-const absent = [...required.filter((name) => !shipped.has(name)), ...nested.filter(name => !existsSync(join(unpacked, name)))]
-if (absent.length) die(`the tarball is missing ${absent.join(', ')}`)
-
-// The current 0.2 tests load pkg/ directly. Every shipped file must equal
-// its tested source byte for byte before those tests can certify the tarball.
-for (const file of meta.files) {
-  const built = join(pkgDir, file.path)
-  const shippedFile = join(unpacked, file.path)
-  if (!existsSync(built) || !existsSync(shippedFile) ||
-      !readFileSync(built).equals(readFileSync(shippedFile))) {
-    die(`${file.path} differs between the built package and the npm tarball`)
+// A package `files` omission must fail even if npm quietly leaves it out of
+// meta.files. Require the complete built payload, including browser entries.
+const payload = (directory, prefix = '') => readdirSync(directory, { withFileTypes: true })
+  .flatMap((entry) => {
+    const path = join(prefix, entry.name)
+    return entry.isDirectory() ? payload(join(directory, entry.name), path) : [path]
+  })
+const builtFiles = payload(pkgDir)
+if (builtFiles.length < 20) die(`the built package has only ${builtFiles.length} files`)
+for (const file of builtFiles) {
+  const shippedFile = join(unpacked, file)
+  if (!existsSync(shippedFile) || !readFileSync(join(pkgDir, file)).equals(readFileSync(shippedFile))) {
+    die(`${file} is missing or differs between the built package and the npm tarball`)
   }
 }
 const require = createRequire(import.meta.url)
