@@ -458,8 +458,17 @@ pub fn extensions() -> Result<JsValue, JsValue> {
 
 #[cfg(feature = "html-import")]
 #[wasm_bindgen(js_name = importDocument)]
-pub fn import_document(source: &str, format: &str) -> Result<JsValue, JsValue> {
-    let result = run(json!({"call": "importDocument", "source": source, "from": format}));
+pub fn import_document(
+    source: &str,
+    format: &str,
+    options: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let result = run(json!({
+        "call": "importDocument",
+        "source": source,
+        "from": format,
+        "options": input_options(options)?,
+    }));
     match result {
         Ok(value) => value_to_js(&value),
         Err(error) if unavailable(&error) => Err(js_sys::Error::new(&format!(
