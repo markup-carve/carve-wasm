@@ -12,8 +12,8 @@ CARVE_V2_EXAMPLES=/path/to/carve-rs/spec-conformance/examples.json node scripts/
 
 It packs the npm package, checks that every shipped file matches the tested
 build byte for byte, and runs the 0.2 Node and browser tests plus the pinned
-engine conformance examples. It loads the unpacked Node package for a direct
-render and parse smoke check. A missing conformance file fails the gate.
+engine conformance examples. It also installs the tarball in an empty directory to check package-name imports
+and TypeScript declarations. A missing conformance file fails the gate.
 
 ## What this release waits on
 

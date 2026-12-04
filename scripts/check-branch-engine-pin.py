@@ -32,11 +32,12 @@ if git("rev-parse", "--verify", branch).returncode:
     p.error(f"engine checkout lacks {branch}")
 if git("merge-base", "--is-ancestor", revision, branch).returncode:
     p.error(f"engine pin {revision} is not reachable from {branch}")
-if a.max_age_days is not None:
+if a.max_age_days is not None and declared[0] == "revision":
     stamp = git("show", "-s", "--format=%ct", revision)
     if stamp.returncode:
         p.error(f"cannot read engine commit {revision}")
     age = (dt.datetime.now(dt.timezone.utc).timestamp() - int(stamp.stdout.strip())) / 86400
     if age > a.max_age_days:
         p.error(f"engine pin is {age:.1f} days old, over {a.max_age_days:g}")
-print(f"engine pin {revision} is on {branch} and matches the lock")
+print(f"engine pin {revision} is on {branch} and matches the lock" +
+      ("; published versions have no revision-age limit" if declared[0] == "version" else ""))

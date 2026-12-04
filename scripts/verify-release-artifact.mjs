@@ -2,14 +2,14 @@
 // A fresh checkout is required so no previous tarball can enter this gate.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const pkgDir = join(root, 'pkg')
-const workDir = join(root, 'release-artifact')
+const workDir = resolve(process.env.CARVE_RELEASE_ARTIFACT_DIR || join(root, 'release-artifact'))
 const unpacked = join(workDir, 'package')
 
 const die = (message) => {
@@ -63,6 +63,30 @@ const require = createRequire(import.meta.url)
 const wasm = require(join(unpacked, 'node', 'carve_wasm.js'))
 if (wasm.render('# Release') !== '<h1>Release</h1>' || wasm.parse('# Release').type !== 'document') {
   die('the unpacked Node package did not render and parse the release smoke input')
+}
+// Install the exact tarball into an empty consumer directory. Exercise package
+// name exports and declarations; direct file imports cannot catch those gaps.
+const consumer = join(workDir, 'consumer')
+mkdirSync(consumer)
+run('npm', ['install', '--prefix', consumer, '--ignore-scripts', '--no-audit', '--no-fund', tarball])
+const installedRequire = createRequire(join(consumer, 'check.cjs'))
+const installed = installedRequire('@markup-carve/carve-wasm')
+const installedNode = installedRequire('@markup-carve/carve-wasm/node')
+if (installed.render('# Release') !== '<h1>Release</h1>' ||
+    installedNode.render('# Release') !== installed.render('# Release')) {
+  die('the installed package name or Node export does not render')
+}
+writeFileSync(join(consumer, 'check.ts'),
+  "import { render, parse } from '@markup-carve/carve-wasm';\n" +
+  "const html: string = render('# Release');\n" +
+  "const tree = parse('# Release');\n" +
+  "console.log(html, tree.type);\n")
+try {
+  run(join(root, 'node_modules', '.bin', 'tsc'),
+    ['--noEmit', '--module', 'NodeNext', '--moduleResolution', 'NodeNext',
+      '--target', 'ES2022', '--skipLibCheck', join(consumer, 'check.ts')])
+} catch (error) {
+  die(`the installed package declarations do not typecheck: ${error.stdout || error.message}`)
 }
 for (const args of [['test'], ['run', 'test:conformance']]) {
   console.log(`release gate: npm ${args.join(' ')}`)
