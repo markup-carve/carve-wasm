@@ -1,27 +1,37 @@
-# carve-wasm 0.2
+# carve-wasm
 
-The `@markup-carve/carve-wasm` package binds the Carve 0.2 Rust engine to WebAssembly for Node and browsers. Source builds use the published `carve-lang` 0.2.0 crate.
+`@markup-carve/carve-wasm` brings the Carve 0.2 Rust parser and renderer to Node and browsers. It is for applications that work with [Carve documents](https://markup-carve.github.io/carve/).
 
-Building this branch requires Rust 1.89 or newer.
+## Install
 
-## Use
+```sh
+npm install @markup-carve/carve-wasm
+```
 
-Build the package locally with `npm run build`. Node can load the generated package synchronously. Browser modules initialize the web entry first.
+Node requires version 22.12 or newer. To build from source, use Rust 1.89 or newer with the `wasm32-unknown-unknown` target, Node 22.12 or newer, and wasm-pack 0.15.0. Run `npm run build` to create `pkg/`.
+
+## Usage
+
+Browser modules initialize the web entry before calling it:
 
 ```js
-import init, { render, parse, lint } from './pkg/web/carve_wasm.js'
+import init, { render, parse, lint } from '@markup-carve/carve-wasm/web'
 await init()
 const html = render('# Hello')
 const tree = parse('# Hello')
 const diagnostics = lint('# Hello')
 ```
 
-`render` returns HTML. `parse` returns a 0.2 tree, and `lint` returns the 0.2 diagnostic record. The raw JSON boundary is available as `call(requestJson)` and returns an engine response with either `ok` or `error`. See [the API reference](docs/reference.md).
+`render` returns HTML, `parse` returns a tree, and `lint` returns diagnostics. The default renderer disables raw HTML and applies the engine's URL policy.
 
-The render default is secure: `rawHtml` is false and the engine applies its URL policy. A trusted host may explicitly set `{ rawHtml: true }`. The `mode`, `profile`, `headingIds`, `symbols`, `labels`, `social`, `sections`, `smartTypography`, `sourceLines`, `roundtrip`, `strictLosses`, and `urlPolicy` options follow Carve 0.2.
+## Documentation
 
-## Engine capabilities
+- [Carve documentation](https://markup-carve.github.io/carve/)
+- [API reference](docs/reference.md)
+- [Package compatibility](docs/compatibility.md)
+- [Building and testing](docs/building.md)
+- [Engine pin](docs/engine-pin.md)
 
-`toCarve` and `format` run the canonical writer. `importDocument(source, from, options)` imports `html`, `markdown`, `gfm` or `djot`, and passes the optional `options` object to the engine as import options (`rawHtml`, `strictLosses`, `adapter`, and `maxNodes` from the 0.2.0 engine pin); the Markdown, GFM and Djot importers are engine behavior outside the spec (C2-T-003). Markdown, plain text and ANSI writers, `parseWithLayout` and `migrateTree` are available through the pinned engine. The `extensions` option selects the engine's standard extensions, which `extensions()` lists (for example `carve.details`, `carve.mathBlock`, `carve.glossary`, `carve.tabs` and the `carve.fencedRender.*` diagram presets), and `renderers: { name: 'standard' }` turns on a standard renderer. Host extension code has no form on the JSON boundary (C2-T-010), so `toHtmlWithRenderers` takes host renderers and transforms as functions. `selectIncludeRegion`, `parseSnapshot`, `reparse` and `ParserSession` serve editors, and `toProseMirror`, `fromProseMirror`, `fromProseMirrorWithReport` and `proseMirrorToCarve` convert to and from a Tiptap editor's ProseMirror document (see `docs/reference.md`). The original 0.1 importer, AST patch, merge, trace and stamp contracts are not part of the 0.2 engine API. The 0.1 importer calls are gone: `fromMarkdown` becomes `importDocument(source, 'markdown')` or `'gfm'`, and `fromDjot` and `migrateDjot` become `importDocument(source, 'djot')`. `fromBbcode` and `migrateBbcode` have no replacement here: Carve 0.2 imports BBCode in carve-js only. The 0.2 engine provides the navigation extensions, including heading numbers, permalinks, table of contents, external links, and autolink. The local UTF-8 source patch utility remains available.
+## License
 
-See [building](docs/building.md), [compatibility](docs/compatibility.md), and [the exact engine pin](docs/engine-pin.md).
+[MIT](LICENSE)
