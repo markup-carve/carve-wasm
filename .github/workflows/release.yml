@@ -39,8 +39,16 @@ jobs:
     name: Gate the release on the packed artifact
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # Draft releases are invisible with contents: read.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
+
+      - name: Validate draft notes before creating the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/run-release-notes-gate.sh "$RELEASE_TAG"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -62,73 +70,32 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium firefox webkit
 
-      # The corpus is the only check that can tell a drifted engine pin from a
-      # current one; smoke.mjs asserts hand-written expectations, which a stale
-      # engine satisfies happily. The gate script refuses to run without it
-      # rather than skipping, so a spec checkout that failed to appear fails the
-      # release instead of certifying it.
-      #
-      # AGAINST THE SPEC COMMIT THE PINNED ENGINE PINS, not against spec main.
-      # This is a deliberate NARROWING of what this gate refuses, and it is the
-      # reason the gate exists at all rather than being switched off.
-      #
-      # It used to check out markup-carve/carve at its default branch, which
-      # asks whether the package is conformant with the spec as it stands right
-      # now. No change in this repository can answer yes to that: the spec adds
-      # documents continuously and an engine implements them some time later, so
-      # between those two moments the gate cannot pass by construction, and a
-      # gate that cannot pass gets skipped - the "check that cannot fail" of
-      # markup-carve/carve#755 arriving from the opposite direction.
-      #
-      # It is what stopped the sibling binding carve-py mid-release. Its v0.1.1
-      # built all three wheels and published its GitHub release, then skipped
-      # the PyPI upload over two documents from corpus category 367, which does
-      # not exist at the spec commit that release pins and which no engine
-      # revision available that day rendered. PyPI went on serving the version
-      # the security fix was for. This repository's first release would have
-      # met the same wall.
-      #
-      # So it now holds the package to the spec the engine inside it was written
-      # against: scripts/pinned-spec-commit.py reads the carve-rs revision
-      # Cargo.toml pins, cross-checks it against what Cargo.lock resolved, and
-      # takes that revision's tests/spec gitlink. Every input is pinned in this
-      # repository, so the answer cannot change while this repository does not,
-      # and a failure is cleared by bumping the pin - an action taken here.
-      #
-      # WHAT IT STILL REFUSES, unchanged: a package whose engine renders any of
-      # the documents that engine claims to implement differently, a corpus that
-      # is truncated or stale relative to what the spec's example pages declare,
-      # and a `files` list that leaves a payload file out of the tarball.
-      #
-      # WHAT MOVED TO NON-BLOCKING: how far this package is from spec MAIN. That
-      # is reported by the corpus-drift job in ci.yml, on every push, every pull
-      # request and a daily schedule.
+      # Resolve the published engine and spec tags before the artifact gate.
+      # The 0.2 gate then uses the engine release's conformance examples.
       - name: Check out carve-rs
         uses: actions/checkout@v7
         with:
           repository: markup-carve/carve-rs
+          ref: 0.2.0
           path: carve-rs
-          # fetch-depth: 0 so the pinned revision can be read as a tree. A
-          # shallow clone has the tip's tree and nothing else, and the pin is
-          # deliberately not required to be the tip.
           fetch-depth: 0
 
-      - name: Resolve the spec commit the pinned engine pins
+      - name: Resolve the published spec tag
         id: pin
         run: |
           spec="$(python3 scripts/pinned-spec-commit.py \
             --engine carve-rs --manifest Cargo.toml --lock Cargo.lock)"
-          # The corpus is unchanged since the engine gitlink; this pins the spec release notes.
-          spec="$(cat spec-corpus-revision.txt)"
           echo "spec=$spec" >> "$GITHUB_OUTPUT"
 
-      - name: Check out the spec corpus that engine was written against
+      - name: Check out the published spec release
         uses: actions/checkout@v7
         with:
           repository: markup-carve/carve
           ref: ${{ steps.pin.outputs.spec }}
           path: spec
           fetch-depth: 0
+      - name: Check the published spec pack is present
+        run: test -f spec/spec/0.2/conformance/examples.json
 
       # The tag is the version being published, so it is the version the
       # package must carry. A mismatch publishes a number nobody asked for, and
@@ -149,16 +116,11 @@ jobs:
       - name: Build wasm package
         run: node scripts/build-package.mjs
 
-      # Packs `pkg/` with `npm pack`, unpacks the tarball, and runs
-      # tests/smoke.mjs and tests/corpus.mjs against the UNPACKED tree. A file
-      # the generated `files` list leaves out never reaches the registry and
-      # never reaches these tests either, so the two cannot disagree. Non-zero
-      # on any divergence; the corpus population is derived from the spec's
-      # example pages, so a truncated corpus fails here rather than passing
-      # over a subset.
+      # Check the packed 0.2 package against its release engine examples.
+      # The Carve 0.2 spec no longer has the 0.1 tests/corpus directory.
       - name: Gate
         env:
-          CARVE_SPEC_CORPUS: ${{ github.workspace }}/spec/tests/corpus
+          CARVE_V2_EXAMPLES: ${{ github.workspace }}/carve-rs/spec-conformance/examples.json
         run: node scripts/verify-release-artifact.mjs
 
       # Hand the VERIFIED files to the publish job rather than letting it build

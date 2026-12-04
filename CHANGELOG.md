@@ -9,6 +9,8 @@ their own.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Breaking
 
 - Building the binding now requires Rust 1.89 or newer, matching its engine (#204).
@@ -26,6 +28,7 @@ their own.
 - `selectIncludeRegion`, `parseSnapshot`, `reparse` and `ParserSession` work again on 0.2, and `toHtmlWithRenderers` takes JS renderers and transforms (#212).
 - `toProseMirror`, `fromProseMirror`, `fromProseMirrorWithReport` and `proseMirrorToCarve` bind the 0.2 ProseMirror bridge, behind the default `prosemirror` feature (#213).
 - `importDocument(source, from, options)` passes import options to the engine, such as the HTML node budget `maxNodes` (#220).
+- Document the supported HTML, Markdown, GFM and Djot import formats and the 0.1 importer migration map (#219).
 
 ## [0.1.12] - 2026-11-12
 

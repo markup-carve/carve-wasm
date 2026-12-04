@@ -58,7 +58,7 @@ manifest.exports = {
   './web/*': './web/*', './node/*': './node/*', './render/*': './render/*',
   './package.json': './package.json',
 }
-manifest.files = [...manifest.files, 'node', 'web', 'render', 'docs', 'examples']
+manifest.files = [...manifest.files, 'carve_wasm_bg.wasm.d.ts', 'node', 'web', 'render', 'docs', 'examples']
 mkdirSync(join(pkg, 'docs'), { recursive: true })
 for (const name of ['reference.md', 'compatibility.md']) cpSync(join(root, 'docs', name), join(pkg, 'docs', name))
 const nodeManifestPath = join(pkg, 'node', 'package.json')

@@ -1,25 +1,19 @@
 # Releasing carve-wasm
 
-Publishing is gated. `.github/workflows/release.yml` has two jobs, and
-`publish` declares `verify` in `needs:`, so it cannot start while the gate
-fails. The gate is `scripts/verify-release-artifact.mjs`, and it is runnable by
+Publishing is gated. `.github/workflows/release.yml` separates verification, credential checking, tag creation and publishing. `publish` depends on all three earlier jobs, so it cannot start while a gate fails. The gate is `scripts/verify-release-artifact.mjs`, and it is runnable by
 hand against a local build:
 
 ```sh
 npm ci --ignore-scripts
 npx playwright install --with-deps chromium firefox webkit
 npm run build
-CARVE_SPEC_CORPUS=/path/to/carve/tests/corpus node scripts/verify-release-artifact.mjs
+CARVE_V2_EXAMPLES=/path/to/carve-rs/spec-conformance/examples.json node scripts/verify-release-artifact.mjs
 ```
 
-It runs `npm pack` and drives the smoke, corpus, HTML roundtrip and ProseMirror
-suites at the unpacked tarball. It also installs the package and checks Node,
-TypeScript, Vite and all three browser engines. The difference matters: npm uploads what the
-generated `files` list names, so a payload file left out of it would never
-reach the registry and would never have been tested either. The corpus
-population comes from the spec's example pages, so a truncated corpus fails
-here instead of passing over a subset, and an unset `CARVE_SPEC_CORPUS` is
-refused rather than skipped.
+It packs the npm package, checks that every shipped file matches the tested
+build byte for byte, and runs the 0.2 Node and browser tests plus the pinned
+engine conformance examples. It also installs the tarball in an empty directory to check package-name imports
+and TypeScript declarations. A missing conformance file fails the gate.
 
 ## What this release waits on
 
@@ -46,11 +40,11 @@ path, so it is not invisible to tooling; what no file states is the consequence.
 ## Cutting one
 
 1. Merge the version bump: `Cargo.toml` and the `CHANGELOG.md` section have to
-   name the version being released. The workflow refuses a tag whose version
-   disagrees with `Cargo.toml`.
-2. Write the notes as an unpublished draft release for the intended version and
-   exact commit:
-   `gh release create vX.Y.Z --draft --target COMMIT --notes-file NOTES.md`. The workflow will
+   name the version being released. The workflow refuses a requested version
+   that disagrees with `Cargo.toml`.
+2. Write the notes as an unpublished draft release for the intended version,
+   targeting `main` after the release PR merges:
+   `gh release create vX.Y.Z --draft --target main --notes-file NOTES.md`. The workflow will
    not publish without one. Copy the tagged version's `CHANGELOG.md` section or
    summarize it,
    excluding its version heading. Resolve relative links to that tag, then add
@@ -64,12 +58,11 @@ path, so it is not invisible to tooling; what no file states is the consequence.
    tagging. After every draft mutation, read it through the API and verify
    `tag_name`, `target_commitish` and `draft: true`. Do not push a tag or publish
    the package while preparing the draft.
-3. Push the tag. The gate builds and verifies the packed tarball, npm publishes,
-   and the last step flips the draft to published.
+3. Dispatch the Release workflow with the version. It validates the draft notes, builds and verifies the packed tarball, checks the npm credential, then waits for approval on the `release` environment before creating the tag. The publish job uploads the verified package and publishes the draft notes.
 
 Two things that have gone wrong here before:
 
-- **A tag pushed before the version bump merges** fails the version-agreement
+- **A release dispatched before the version bump merges** fails the version-agreement
   step, and nothing publishes. Merge first.
 - **Deleting and re-pushing a tag silently converts its PUBLISHED release back
   into a DRAFT.** Exit status will not tell you. After any tag surgery, read the

@@ -66,6 +66,7 @@ except ModuleNotFoundError:  # pragma: no cover - 3.10 and older
 ENGINE_PACKAGE = "carve-lang"
 ENGINE_REPO_RE = re.compile(r"carve-rs(\.git)?/?$")
 FULL_REV_RE = re.compile(r"^[0-9a-f]{40}$")
+RELEASE_TAG_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 # `git+<url>?rev=<rev>#<resolved>` - cargo writes the resolved commit after the
 # fragment, and that is the one it actually fetched and built.
@@ -223,7 +224,7 @@ def spec_gitlink(engine: Path, revision: str) -> str:
         corpus_pin = Path("spec-corpus-revision.txt")
         if corpus_pin.is_file():
             spec = corpus_pin.read_text().strip()
-            if FULL_REV_RE.match(spec):
+            if FULL_REV_RE.match(spec) or RELEASE_TAG_RE.match(spec):
                 return spec
         fail(
             f"carve-rs {revision} has no `{SPEC_PATH}` gitlink and this binding "

@@ -340,9 +340,9 @@ jobs:
       #
       # The question this repository CAN answer, and the only one it can act on,
       # is whether the package is as conformant as the engine it was built from.
-      # scripts/pinned-spec-commit.py resolves that: the carve-rs revision
+      # scripts/pinned-spec-commit.py resolves that: the published carve-rs version
       # Cargo.toml pins, cross-checked against what Cargo.lock resolved, and
-      # that revision's tests/spec gitlink. Bumping the pin is the action that
+      # the spec release tag. Bumping the pin is the action that
       # clears a failure here, and it is an action taken in this repository.
       #
       # WHAT THIS DOES NOT BUY, said plainly: a package that is simply OLD, with
@@ -364,7 +364,7 @@ jobs:
         run: |
           spec="$(python3 scripts/pinned-spec-commit.py \
             --engine carve-rs --manifest Cargo.toml --lock Cargo.lock)"
-          # The corpus is unchanged since the engine gitlink; this pins the spec release notes.
+          # The published spec release tag pins the corpus and release notes.
           spec="$(cat spec-corpus-revision.txt)"
           echo "spec=$spec" >> "$GITHUB_OUTPUT"
 
