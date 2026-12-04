@@ -35,6 +35,14 @@ class SharedReferenceTest(unittest.TestCase):
                 "- Keep the writer with a new registry (#200).\n\n" + FOOTER)
         notes.check_release(changelog, {"tag_name": TAG, "body": body}, REPO, TAG)
 
+    def test_prefix_entry_is_not_covered_by_longer_bullet(self):
+        changelog = CHANGELOG.replace(
+            "- Keep the writer with a new registry (#200).",
+            "- Change the API (#200). Also remove aliases.")
+        body = "### Breaking\n\n- Change the API (#200). Also remove aliases.\n\n" + FOOTER
+        with self.assertRaisesRegex(ValueError, "must quote it"):
+            notes.check_release(changelog, {"tag_name": TAG, "body": body}, REPO, TAG)
+
     def test_one_entry_cannot_cover_both(self):
         body = "### Breaking\n\n- Change the API (#200).\n\n" + FOOTER
         with self.assertRaisesRegex(ValueError, "must quote it"):
