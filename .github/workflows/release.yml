@@ -39,8 +39,16 @@ jobs:
     name: Gate the release on the packed artifact
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # Draft releases are invisible with contents: read.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
+
+      - name: Validate draft notes before creating the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/run-release-notes-gate.sh "$RELEASE_TAG"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -89,9 +97,9 @@ jobs:
       # met the same wall.
       #
       # So it now holds the package to the spec the engine inside it was written
-      # against: scripts/pinned-spec-commit.py reads the carve-rs revision
+      # against: scripts/pinned-spec-commit.py reads the published carve-rs version
       # Cargo.toml pins, cross-checks it against what Cargo.lock resolved, and
-      # takes that revision's tests/spec gitlink. Every input is pinned in this
+      # resolves its release tag. Every input is pinned in this
       # repository, so the answer cannot change while this repository does not,
       # and a failure is cleared by bumping the pin - an action taken here.
       #
@@ -118,7 +126,7 @@ jobs:
         run: |
           spec="$(python3 scripts/pinned-spec-commit.py \
             --engine carve-rs --manifest Cargo.toml --lock Cargo.lock)"
-          # The corpus is unchanged since the engine gitlink; this pins the spec release notes.
+          # The published spec release tag pins the corpus and release notes.
           spec="$(cat spec-corpus-revision.txt)"
           echo "spec=$spec" >> "$GITHUB_OUTPUT"
 

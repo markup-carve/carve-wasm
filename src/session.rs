@@ -67,10 +67,7 @@ fn text_changes(input: &str) -> Result<Vec<carve::TextChange>, JsValue> {
             .get("replacement")
             .and_then(Value::as_str)
             .ok_or_else(|| at("needs a `replacement` string"))?;
-        changes.push(carve::TextChange {
-            range: offset(0)?..offset(1)?,
-            replacement: replacement.to_string(),
-        });
+        changes.push(carve::TextChange::new(offset(0)?..offset(1)?, replacement));
     }
     Ok(changes)
 }

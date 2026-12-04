@@ -170,10 +170,10 @@ fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::Options, Js
                 {
                     return Err(option_error(format!("unknown social field {name}")));
                 }
-                out.social = Some(carve::options::Social {
-                    mention_url: social.get("mentionUrl").cloned(),
-                    tag_url: social.get("tagUrl").cloned(),
-                });
+                let mut options = carve::options::Social::default();
+                options.mention_url = social.get("mentionUrl").cloned();
+                options.tag_url = social.get("tagUrl").cloned();
+                out.social = Some(options);
             }
             "extensions" => {}
             "includes" => {
@@ -258,16 +258,9 @@ fn host_renderers(name: &str, value: &JsValue) -> Result<Extension, JsValue> {
             "renderers: {name} must be \"standard\", a function, or {{ interactive, static }}"
         )));
     }
-    Ok(Extension {
-        declaration: ExtensionDeclaration {
-            name: name.to_string(),
-            version,
-            required: false,
-            slots: Vec::new(),
-        },
-        renderers,
-        transform: None,
-    })
+    let mut extension = Extension::new(ExtensionDeclaration::new(name, version));
+    extension.renderers = renderers;
+    Ok(extension)
 }
 
 fn engine_error(error: api::Error) -> JsValue {
@@ -359,12 +352,11 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
         for name in strings("extensions", names)? {
             match selected.get(&name) {
                 Some(true) if name == "carve.codeGroup" => host
-                    .register(api::extensions::code_group(
-                        api::extensions::CodeGroupOptions {
-                            mode: api::extensions::CodeGroupMode::Aria,
-                            ..Default::default()
-                        },
-                    ))
+                    .register(api::extensions::code_group({
+                        let mut options = api::extensions::CodeGroupOptions::default();
+                        options.mode = api::extensions::CodeGroupMode::Aria;
+                        options
+                    }))
                     .map_err(|e| option_error(e.to_string()))?,
                 aria => {
                     host.enable_standard(&name, aria.is_some())
@@ -388,17 +380,13 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
         for (index, item) in list.iter().enumerate() {
             let callback = function(&item)
                 .ok_or_else(|| option_error("transforms must be a list of functions"))?;
-            host.register_extension(Extension {
-                declaration: ExtensionDeclaration {
-                    name: format!("host.transform.{index}"),
-                    version: "1".into(),
-                    required: false,
-                    slots: Vec::new(),
-                },
-                renderers: Vec::new(),
-                transform: Some(Box::new(HostFunction(callback))),
-            })
-            .map_err(|e| option_error(e.to_string()))?;
+            let mut extension = Extension::new(ExtensionDeclaration::new(
+                format!("host.transform.{index}"),
+                "1",
+            ));
+            extension.transform = Some(Box::new(HostFunction(callback)));
+            host.register_extension(extension)
+                .map_err(|e| option_error(e.to_string()))?;
         }
     }
 

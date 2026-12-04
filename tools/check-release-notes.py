@@ -127,8 +127,11 @@ def check_release(changelog, release, repo, tag):
         # A reference two breaking entries share cannot show which one the body means.
         own = refs - set().union(*(other for other in entries if other is not refs))
         if refs and not own:
-            raise ValueError("A breaking CHANGELOG entry shares all its references with another one, so the notes "
-                             f"cannot show they cover it. Give it a reference of its own: {entry.splitlines()[0][:100]}")
+            entry_words = " ".join(release_links(entry, repo, tag).split())
+            note_words = " ".join(notes.split())
+            if entry_words not in note_words:
+                raise ValueError("A breaking CHANGELOG entry shares all its references with another one, so the notes "
+                                 f"must quote it or give it a reference of its own: {entry.splitlines()[0][:100]}")
         if own and not own & cited:
             missing.append(entry.splitlines()[0][:100])
     if missing:

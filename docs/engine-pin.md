@@ -1,5 +1,5 @@
 # Rust 0.2 engine pin
 
-`Cargo.toml` pins the unreleased `carve-lang` crate (library `carve`) to a full carve-rs commit, with default features off so the WASM build carries no file-system code. The crate remains unpublished. `Cargo.lock` records the same Git revision. A pin change updates both files and runs `cargo test --locked`, the WASM build, and the Node smoke tests.
+`Cargo.toml` pins the published `carve-lang` 0.2.0 crate (library `carve`) exactly, with default features off so the WASM build carries no file-system code. `Cargo.lock` records the registry release. The CI conformance checkout and spec corpus use their `0.2.0` release tags. A pin change updates those references and runs `cargo test --locked`, the WASM build, and the Node smoke tests.
 
-The Rust engine's `README.md` is the migration guide and API reference. Its `api::json::call` function is the binding boundary. The pinned commit provides Markdown, plain-text and ANSI writers, layout sidecars and migration of saved 0.1 trees.
+The Rust engine's `README.md` is the migration guide and API reference. Its `api::json::call` function is the binding boundary. The pinned release provides Markdown, plain-text and ANSI writers, layout sidecars and migration of saved 0.1 trees.

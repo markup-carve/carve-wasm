@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/check-release-notes.py'
       - 'tools/test-release-notes.py'
+      - 'tools/test_release_notes_shared.py'
       - 'tools/run-release-notes-gate.sh'
       - '.github/workflows/release.yml'
       - '.github/workflows/release-notes.yml'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'tools/check-release-notes.py'
       - 'tools/test-release-notes.py'
+      - 'tools/test_release_notes_shared.py'
       - 'tools/run-release-notes-gate.sh'
       - '.github/workflows/release.yml'
       - '.github/workflows/release-notes.yml'
@@ -37,4 +39,4 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Check release-note comparison and rejection cases
-        run: python3 tools/test-release-notes.py
+        run: python3 -m unittest tools/test-release-notes.py tools/test_release_notes_shared.py

@@ -1,6 +1,6 @@
-# carve-wasm 0.2 development branch
+# carve-wasm 0.2
 
-This branch binds the unreleased Carve 0.2 Rust engine to WebAssembly for Node and browsers. The Rust engine is pinned to an exact carve-rs commit. There is no 0.2 registry release yet.
+The `@markup-carve/carve-wasm` package binds the Carve 0.2 Rust engine to WebAssembly for Node and browsers. Source builds use the published `carve-lang` 0.2.0 crate.
 
 Building this branch requires Rust 1.89 or newer.
 
