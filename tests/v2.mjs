@@ -16,7 +16,7 @@ test('call preserves the 0.2 JSON response', () => {
 })
 
 test('version returns the package version', () => {
-  assert.equal(wasm.version(), require('../package.json').version)
+  assert.equal(wasm.version(), require('../pkg/package.json').version)
 })
 
 test('C2-T-005 parse returns a 0.2 document tree', () => {
