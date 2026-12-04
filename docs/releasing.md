@@ -7,17 +7,13 @@ hand against a local build:
 npm ci --ignore-scripts
 npx playwright install --with-deps chromium firefox webkit
 npm run build
-CARVE_SPEC_CORPUS=/path/to/carve/tests/corpus node scripts/verify-release-artifact.mjs
+CARVE_V2_EXAMPLES=/path/to/carve-rs/spec-conformance/examples.json node scripts/verify-release-artifact.mjs
 ```
 
-It runs `npm pack` and drives the smoke, corpus, HTML roundtrip and ProseMirror
-suites at the unpacked tarball. It also installs the package and checks Node,
-TypeScript, Vite and all three browser engines. The difference matters: npm uploads what the
-generated `files` list names, so a payload file left out of it would never
-reach the registry and would never have been tested either. The corpus
-population comes from the spec's example pages, so a truncated corpus fails
-here instead of passing over a subset, and an unset `CARVE_SPEC_CORPUS` is
-refused rather than skipped.
+It packs the npm package, checks that every shipped file matches the tested
+build byte for byte, and runs the 0.2 Node and browser tests plus the pinned
+engine conformance examples. It loads the unpacked Node package for a direct
+render and parse smoke check. A missing conformance file fails the gate.
 
 ## What this release waits on
 
