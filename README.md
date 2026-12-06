@@ -1,5 +1,9 @@
 # carve-wasm
 
+[![CI](https://img.shields.io/github/actions/workflow/status/markup-carve/carve-wasm/ci.yml?branch=main&label=CI)](https://github.com/markup-carve/carve-wasm/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@markup-carve/carve-wasm)](https://www.npmjs.com/package/@markup-carve/carve-wasm)
+[![License](https://img.shields.io/github/license/markup-carve/carve-wasm)](LICENSE)
+
 `@markup-carve/carve-wasm` brings the Carve 0.2 Rust parser and renderer to Node and browsers. It is for applications that work with [Carve documents](https://markup-carve.github.io/carve/).
 
 ## Install
