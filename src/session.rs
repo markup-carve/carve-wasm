@@ -21,7 +21,7 @@ fn document_json(document: &carve::api::Document) -> Result<Value, JsValue> {
     serde_json::from_str(&carve::api::encode_tree(&tree)).map_err(|e| error(&e.to_string()))
 }
 
-fn result_json(parse: &carve::IncrementalParse) -> Result<String, JsValue> {
+fn result_json(parse: &carve::api::IncrementalParse) -> Result<String, JsValue> {
     let changed: Vec<Value> = parse
         .changed_source
         .iter()
@@ -40,7 +40,7 @@ fn result_json(parse: &carve::IncrementalParse) -> Result<String, JsValue> {
 }
 
 /// A JSON array of `{ range: [start, end], replacement }` with UTF-8 byte offsets.
-fn text_changes(input: &str) -> Result<Vec<carve::TextChange>, JsValue> {
+fn text_changes(input: &str) -> Result<Vec<carve::api::TextChange>, JsValue> {
     let value: Value = serde_json::from_str(input)
         .map_err(|e| type_error(&format!("`changes` is not JSON: {e}")))?;
     let array = value
@@ -67,13 +67,13 @@ fn text_changes(input: &str) -> Result<Vec<carve::TextChange>, JsValue> {
             .get("replacement")
             .and_then(Value::as_str)
             .ok_or_else(|| at("needs a `replacement` string"))?;
-        changes.push(carve::TextChange::new(offset(0)?..offset(1)?, replacement));
+        changes.push(carve::api::TextChange::new(offset(0)?..offset(1)?, replacement));
     }
     Ok(changes)
 }
 
-fn snapshot(source: &str) -> Result<carve::IncrementalParse, JsValue> {
-    carve::parse_snapshot(source).map_err(|e| error(&e.to_string()))
+fn snapshot(source: &str) -> Result<carve::api::IncrementalParse, JsValue> {
+    carve::api::parse_snapshot(source).map_err(|e| error(&e.to_string()))
 }
 
 /// Parse a document and keep what a later `reparse` needs. Returns JSON:
@@ -89,7 +89,7 @@ pub fn parse_snapshot(source: &str) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = reparse)]
 pub fn reparse(source: &str, changes: &str) -> Result<String, JsValue> {
     let changes = text_changes(changes)?;
-    let next = carve::reparse(snapshot(source)?.snapshot, &changes)
+    let next = carve::api::reparse(snapshot(source)?.snapshot, &changes)
         .map_err(|e| type_error(&e.to_string()))?;
     result_json(&next)
 }
@@ -97,7 +97,7 @@ pub fn reparse(source: &str, changes: &str) -> Result<String, JsValue> {
 /// A parser snapshot retained between editor updates. Call `free()` when done.
 #[wasm_bindgen]
 pub struct ParserSession {
-    parse: carve::IncrementalParse,
+    parse: carve::api::IncrementalParse,
 }
 
 #[wasm_bindgen]
@@ -117,7 +117,7 @@ impl ParserSession {
     /// Apply byte edits; a rejected edit leaves the session unchanged.
     pub fn edit(&mut self, changes: &str) -> Result<String, JsValue> {
         let changes = text_changes(changes)?;
-        let next = carve::reparse(self.parse.snapshot.clone(), &changes)
+        let next = carve::api::reparse(self.parse.snapshot.clone(), &changes)
             .map_err(|e| type_error(&e.to_string()))?;
         self.parse = next;
         self.snapshot()

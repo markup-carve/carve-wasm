@@ -236,7 +236,7 @@ pub fn select_include_region(
             .into())
         }
     };
-    match carve::include::region_lines(source, name, code) {
+    match carve::api::region_lines(source, name, code) {
         Ok((start, end)) => value_to_js(&json!({"start": start, "end": end})),
         Err(reason) => {
             let error = js_sys::Error::new(&format!("Include region \"{name}\" {reason}."));

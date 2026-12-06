@@ -170,7 +170,7 @@ fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::Options, Js
                 {
                     return Err(option_error(format!("unknown social field {name}")));
                 }
-                let mut options = carve::options::Social::default();
+                let mut options = carve::api::Social::default();
                 options.mention_url = social.get("mentionUrl").cloned();
                 options.tag_url = social.get("tagUrl").cloned();
                 out.social = Some(options);
