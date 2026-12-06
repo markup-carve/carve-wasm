@@ -31,7 +31,3 @@ const diagnostics = lint('# Hello')
 - [Package compatibility](docs/compatibility.md)
 - [Building and testing](docs/building.md)
 - [Engine pin](docs/engine-pin.md)
-
-## License
-
-[MIT](LICENSE)
