@@ -46,8 +46,13 @@ fn from_js(value: &JsValue) -> Result<Value, JsValue> {
 }
 
 impl Renderer for HostFunction {
-    fn render(&self, node: &Value, _cx: &RenderContext<'_>) -> Result<String, api::Error> {
-        let arg = to_js(node).map_err(|e| host_error(js_message(&e)))?;
+    fn render(
+        &self,
+        node: &api::ast::ArenaNode<'_>,
+        _cx: &RenderContext<'_>,
+    ) -> Result<String, api::Error> {
+        let value = serde_json::to_value(node).map_err(host_error)?;
+        let arg = to_js(&value).map_err(|e| host_error(js_message(&e)))?;
         let result = self
             .0
             .call1(&JsValue::NULL, &arg)
