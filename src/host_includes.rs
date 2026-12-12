@@ -1,6 +1,6 @@
 //! The `includes` option with a host resolver, which the JSON boundary has no form for.
 
-use carve::api::{Cause, Includes, Request};
+use carve::api::{Cause, IncludeAnswer, Includes, Request};
 use js_sys::{Function, Object, Reflect, Uint8Array};
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -76,7 +76,7 @@ fn resolver_of(function: Function) -> carve::api::Resolver {
 
 /// Calls the host for one directive. A throw or an answer of the wrong shape
 /// counts as `unreadable`.
-fn answer(function: &Function, request: &Request<'_>) -> Result<(Vec<u8>, String), Cause> {
+fn answer(function: &Function, request: &Request<'_>) -> Result<IncludeAnswer, Cause> {
     let argument = Object::new();
     let set = |key: &str, value: JsValue| {
         let _ = Reflect::set(&argument, &key.into(), &value);
@@ -87,7 +87,7 @@ fn answer(function: &Function, request: &Request<'_>) -> Result<(Vec<u8>, String
     }
     set(
         "options",
-        js_sys::JSON::parse(&request.options.to_string()).unwrap_or(JsValue::NULL),
+        serde_wasm_bindgen::to_value(&request.options).unwrap_or(JsValue::NULL),
     );
     if let Some(from) = request.from {
         set("from", from.into());
@@ -116,5 +116,5 @@ fn answer(function: &Function, request: &Request<'_>) -> Result<(Vec<u8>, String
     } else {
         return Err(Cause::Unreadable);
     };
-    Ok((bytes, id))
+    Ok(IncludeAnswer::new(bytes, id))
 }

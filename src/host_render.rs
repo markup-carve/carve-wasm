@@ -4,7 +4,7 @@
 
 use carve::api::{
     self, Channel, DocumentTransform, Extension, ExtensionDeclaration, HeadingIds, Mode, Profile,
-    RenderContext, Renderer, SoftBreak, Tree, UrlPolicy,
+    RenderContext, Renderer, SoftBreak, Tree, TreeReadOptions, UrlPolicy,
 };
 use js_sys::{Function, Object, Reflect};
 use serde_json::Value;
@@ -20,10 +20,7 @@ unsafe impl Send for HostFunction {}
 unsafe impl Sync for HostFunction {}
 
 fn host_error(why: impl ToString) -> api::Error {
-    api::Error::Option {
-        option: "host".into(),
-        message: why.to_string(),
-    }
+    api::Error::option("host", why.to_string())
 }
 
 fn js_message(error: &JsValue) -> String {
@@ -46,14 +43,37 @@ fn from_js(value: &JsValue) -> Result<Value, JsValue> {
 }
 
 impl Renderer for HostFunction {
-    fn render(&self, node: &Value, _cx: &RenderContext<'_>) -> Result<String, api::Error> {
-        let arg = to_js(node).map_err(|e| host_error(js_message(&e)))?;
+    fn render(
+        &self,
+        node: &api::ast::Node,
+        _cx: &RenderContext<'_>,
+    ) -> Result<api::Output, api::Error> {
+        let name: &str = match node {
+            api::ast::Node::BlockExtension(ext) => ext.name.as_ref(),
+            api::ast::Node::InlineExtension(ext) => ext.name.as_ref(),
+            api::ast::Node::LeafExtension(ext) => ext.name.as_ref(),
+            _ => return Err(host_error("host renderer received a non-extension node")),
+        };
+        let declaration = ExtensionDeclaration::new(name, "1");
+        let mut document = api::parse("", &api::ParseOptions::default())?.into_document();
+        document.children.push(node.clone());
+        document.extensions = Some(vec![declaration.clone()]);
+        let mut read = TreeReadOptions::default();
+        read.extensions = std::slice::from_ref(&declaration);
+        let tree = Tree::try_from_document(&document, &read)?;
+        let value: Value = serde_json::from_str(&api::encode_tree(&tree)).map_err(host_error)?;
+        let value = value["children"]
+            .get(0)
+            .cloned()
+            .ok_or_else(|| host_error("no extension node"))?;
+        let arg = to_js(&value).map_err(|e| host_error(js_message(&e)))?;
         let result = self
             .0
             .call1(&JsValue::NULL, &arg)
             .map_err(|e| host_error(js_message(&e)))?;
         result
             .as_string()
+            .map(api::Output::raw)
             .ok_or_else(|| host_error("a renderer must return a string"))
     }
 }
@@ -67,7 +87,7 @@ impl DocumentTransform for HostFunction {
             .call1(&JsValue::NULL, &arg)
             .map_err(|e| host_error(js_message(&e)))?;
         let next = from_js(&result).map_err(|e| host_error(js_message(&e)))?;
-        api::decode_tree(&next.to_string())
+        api::decode_tree(&next.to_string(), &TreeReadOptions::default())
     }
 }
 
@@ -116,8 +136,8 @@ fn count(key: &str, value: &Value, max: u64) -> Result<u64, JsValue> {
 }
 
 /// The render options this call reads, from the JSON part of `options`.
-fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::Options, JsValue> {
-    let mut out = api::Options::default();
+fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::RenderOptions, JsValue> {
+    let mut out = api::RenderOptions::default();
     for (key, item) in map {
         match key.as_str() {
             "mode" => {
@@ -128,16 +148,19 @@ fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::Options, Js
                 }
             }
             "headingIds" => {
-                out.heading_ids = HeadingIds::from_name(text(key, item)?)
-                    .ok_or_else(|| option_error("invalid headingIds"))?
+                out.heading_ids = text(key, item)?
+                    .parse::<HeadingIds>()
+                    .map_err(|_| option_error("invalid headingIds"))?
             }
             "profile" => {
-                out.profile = Profile::from_name(text(key, item)?)
-                    .ok_or_else(|| option_error("invalid profile"))?
+                out.profile = text(key, item)?
+                    .parse::<Profile>()
+                    .map_err(|_| option_error("invalid profile"))?
             }
             "softBreak" => {
-                out.soft_break = SoftBreak::from_name(text(key, item)?)
-                    .ok_or_else(|| option_error("invalid softBreak"))?
+                out.soft_break = text(key, item)?
+                    .parse::<SoftBreak>()
+                    .map_err(|_| option_error("invalid softBreak"))?
             }
             "sections" => out.sections = flag(key, item)?,
             "rawHtml" => out.raw_html = flag(key, item)?,
@@ -146,8 +169,22 @@ fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::Options, Js
             "roundtrip" => out.roundtrip = flag(key, item)?,
             "strictLosses" => out.strict_losses = flag(key, item)?,
             "symbols" => out.symbols = string_map(key, item)?,
-            "labels" => out.labels.extend(string_map(key, item)?),
-            "allowLosses" => out.allow_losses = strings(key, item)?,
+            "labels" => {
+                for (name, value) in string_map(key, item)? {
+                    out.labels
+                        .set(&name, value)
+                        .map_err(|e| option_error(e.to_string()))?;
+                }
+            }
+            "allowLosses" => {
+                out.allow_losses = strings(key, item)?
+                    .iter()
+                    .map(|name| {
+                        api::DiagnosticCode::from_catalog(name)
+                            .ok_or_else(|| option_error(format!("unknown loss code {name}")))
+                    })
+                    .collect::<Result<_, _>>()?
+            }
             "headingShift" => out.heading_shift = count(key, item, 5)? as u8,
             "maxLosses" => out.max_losses = count(key, item, u64::from(u32::MAX))? as usize,
             "urlPolicy" => {
@@ -170,7 +207,7 @@ fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::Options, Js
                 {
                     return Err(option_error(format!("unknown social field {name}")));
                 }
-                let mut options = carve::options::Social::default();
+                let mut options = carve::api::Social::default();
                 options.mention_url = social.get("mentionUrl").cloned();
                 options.tag_url = social.get("tagUrl").cloned();
                 out.social = Some(options);
@@ -222,13 +259,10 @@ fn standard_selection(value: &JsValue) -> Result<Option<bool>, JsValue> {
 
 fn host_renderers(name: &str, value: &JsValue) -> Result<Extension, JsValue> {
     let mut version = "1".to_string();
-    let mut renderers: Vec<(Channel, Box<dyn Renderer>)> = Vec::new();
+    let mut renderers: Vec<(Channel, HostFunction)> = Vec::new();
     if let Some(callback) = function(value) {
-        renderers.push((
-            Channel::Interactive,
-            Box::new(HostFunction(callback.clone())),
-        ));
-        renderers.push((Channel::BuildTime, Box::new(HostFunction(callback))));
+        renderers.push((Channel::Interactive, HostFunction(callback.clone())));
+        renderers.push((Channel::BuildTime, HostFunction(callback)));
     } else if value.is_object() {
         for key in Object::keys(value.unchecked_ref::<Object>()).iter() {
             let key = key.as_string().unwrap_or_default();
@@ -251,23 +285,34 @@ fn host_renderers(name: &str, value: &JsValue) -> Result<Extension, JsValue> {
             let callback = function(&item).ok_or_else(|| {
                 option_error(format!("renderers: {name}: {key} must be a function"))
             })?;
-            renderers.push((channel, Box::new(HostFunction(callback))));
+            renderers.push((channel, HostFunction(callback)));
         }
     } else {
         return Err(option_error(format!(
             "renderers: {name} must be \"standard\", a function, or {{ interactive, static }}"
         )));
     }
-    let mut extension = Extension::new(ExtensionDeclaration::new(name, version));
-    extension.renderers = renderers;
+    let mut extension =
+        Extension::new(ExtensionDeclaration::new(name, version)).with_trusted_raw(true);
+    for (channel, renderer) in renderers {
+        extension = extension.with_renderer(channel, HostFunction(renderer.0));
+    }
     Ok(extension)
 }
 
 fn engine_error(error: api::Error) -> JsValue {
     let exception = js_sys::Error::new(&error.to_string());
     let _ = Reflect::set(&exception, &"name".into(), &error.spec_name().into());
-    let _ = Reflect::set(&exception, &"category".into(), &error.category().into());
-    let _ = Reflect::set(&exception, &"status".into(), &error.status().into());
+    let _ = Reflect::set(
+        &exception,
+        &"category".into(),
+        &error.category().as_str().into(),
+    );
+    let _ = Reflect::set(
+        &exception,
+        &"status".into(),
+        &error.category().status().into(),
+    );
     exception.into()
 }
 
@@ -359,12 +404,17 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
                     }))
                     .map_err(|e| option_error(e.to_string()))?,
                 aria => {
-                    host.enable_standard(&name, aria.is_some())
+                    let extension = name
+                        .parse::<api::StandardExtension>()
                         .map_err(|e| option_error(e.to_string()))?;
-                    if aria == Some(&true) {
-                        host.enable_standard_tabs_renderer("aria")
-                            .map_err(|e| option_error(e.to_string()))?;
+                    let mut standard_options =
+                        api::StandardOptions::new().with_renderer(aria.is_some());
+                    if aria == Some(&true) && name == "carve.tabs" {
+                        standard_options =
+                            standard_options.with_tabs_mode(api::extensions::TabsMode::Aria);
                     }
+                    host.enable_standard(extension, standard_options)
+                        .map_err(|e| option_error(e.to_string()))?;
                 }
             }
         }
@@ -380,11 +430,11 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
         for (index, item) in list.iter().enumerate() {
             let callback = function(&item)
                 .ok_or_else(|| option_error("transforms must be a list of functions"))?;
-            let mut extension = Extension::new(ExtensionDeclaration::new(
+            let extension = Extension::new(ExtensionDeclaration::new(
                 format!("host.transform.{index}"),
                 "1",
-            ));
-            extension.transform = Some(Box::new(HostFunction(callback)));
+            ))
+            .with_transform(HostFunction(callback));
             host.register_extension(extension)
                 .map_err(|e| option_error(e.to_string()))?;
         }

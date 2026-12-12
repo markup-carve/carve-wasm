@@ -2,22 +2,20 @@
 //! a 0.2 tree to a ProseMirror document in the schema of the carve-grammars
 //! Tiptap kit, and back.
 
-use carve::api::prosemirror::{self as bridge, ProseMirrorError, ProseMirrorOptions};
-use carve::api::{self, Options, WriteOptions};
+use carve::api::prosemirror::{self as bridge, ProseMirrorOptions};
+use carve::api::{self, ParseOptions, TreeReadOptions, WriteOptions};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
-fn error(e: &ProseMirrorError) -> JsValue {
+fn error(e: &api::Error) -> JsValue {
     let exception = js_sys::Error::new(&e.to_string());
-    match e {
-        ProseMirrorError::Carve(carve) => {
-            exception.set_name(carve.spec_name());
-            // The fields the JSON calls' errors carry (C2-T-040).
-            let _ = js_sys::Reflect::set(&exception, &"category".into(), &carve.category().into());
-            let _ = js_sys::Reflect::set(&exception, &"status".into(), &carve.status().into());
-        }
-        _ => exception.set_name("ProseMirrorError"),
-    }
+    exception.set_name(e.spec_name());
+    let _ = js_sys::Reflect::set(
+        &exception,
+        &"category".into(),
+        &e.category().as_str().into(),
+    );
+    let _ = js_sys::Reflect::set(&exception, &"status".into(), &e.category().status().into());
     exception.into()
 }
 
@@ -44,13 +42,12 @@ fn doc_json(doc: &JsValue) -> Result<String, JsValue> {
 /// A tree from Carve source (a string) or a 0.2 tree object.
 fn tree(input: &JsValue) -> Result<api::Tree, JsValue> {
     if let Some(source) = input.as_string() {
-        return api::parse(source.as_str(), &Options::default())
-            .map_err(|e| error(&ProseMirrorError::Carve(e)));
+        return api::parse(source.as_str(), &ParseOptions::default()).map_err(|e| error(&e));
     }
     let json = js_sys::JSON::stringify(input)
         .map(String::from)
         .map_err(|_| js_sys::TypeError::new("invalid tree"))?;
-    api::decode_tree(&json).map_err(|e| error(&ProseMirrorError::Carve(e)))
+    api::decode_tree(&json, &TreeReadOptions::default()).map_err(|e| error(&e))
 }
 
 fn tree_to_js(tree: &api::Tree) -> Result<JsValue, JsValue> {
@@ -67,9 +64,9 @@ pub fn to_prose_mirror(
     options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let options = read_options(options)?;
-    let rendered = bridge::to_prosemirror_with(&tree(&input)?, &options).map_err(|e| error(&e))?;
+    let rendered = bridge::to_prosemirror(&tree(&input)?, &options).map_err(|e| error(&e))?;
     js_sys::JSON::parse(
-        &json!({"doc": rendered.doc, "json": rendered.json, "blanked": rendered.blanked})
+        &json!({"doc": rendered.doc, "json": rendered.json(), "blanked": rendered.blanked})
             .to_string(),
     )
 }
@@ -82,8 +79,8 @@ pub fn from_prose_mirror(
     options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let options = read_options(options)?;
-    let saved =
-        bridge::from_prosemirror_with_report(&doc_json(&doc)?, &options).map_err(|e| error(&e))?;
+    let saved = bridge::from_prosemirror(&api::Carve::new(), doc_json(&doc)?.as_str(), &options)
+        .map_err(|e| error(&e))?;
     tree_to_js(&saved.tree)
 }
 
@@ -101,12 +98,12 @@ pub fn from_prose_mirror_with_report(
     options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let options = read_options(options)?;
-    let saved =
-        bridge::from_prosemirror_with_report(&doc_json(&doc)?, &options).map_err(|e| error(&e))?;
+    let saved = bridge::from_prosemirror(&api::Carve::new(), doc_json(&doc)?.as_str(), &options)
+        .map_err(|e| error(&e))?;
     let ignored: Vec<Value> = saved
         .ignored
         .iter()
-        .map(|i| json!({"path": i.path, "type": i.type_, "attribute": i.attribute, "value": i.value}))
+        .map(|i| json!({"path": i.path, "type": i.node_type, "attribute": i.attribute, "value": i.value}))
         .collect();
     let tree: Value = serde_json::from_str(&api::encode_tree(&saved.tree))
         .map_err(|e| js_sys::Error::new(&e.to_string()))?;
@@ -123,7 +120,10 @@ pub fn prose_mirror_to_carve(
     options: Option<JsValue>,
 ) -> Result<String, JsValue> {
     let options = read_options(options)?;
-    bridge::prosemirror_to_carve_with(&doc_json(&doc)?, &options, &WriteOptions::default())
+    let saved = bridge::from_prosemirror(&api::Carve::new(), doc_json(&doc)?.as_str(), &options)
+        .map_err(|e| error(&e))?;
+    api::Carve::new()
+        .write(&saved.tree, &WriteOptions::default())
         .map_err(|e| error(&e))
 }
 
