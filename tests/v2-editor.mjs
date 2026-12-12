@@ -125,3 +125,28 @@ test('toHtmlWithRenderers refuses host code for a standard extension', () => {
   assert.throws(() => wasm.toHtmlWithRenderers('Hi', { transforms: ['x'] }), error => error.name === 'CarveOptionError')
   assert.throws(() => wasm.toHtmlWithRenderers('Hi', { unknown: true }), error => error.name === 'CarveOptionError')
 })
+
+test('typed host renderers keep inline placement and extension versions', () => {
+  const versioned = tree => {
+    const claimed = claim(tree)
+    claimed.extensions[0].version = '2'
+    claimed.children[0].version = '2'
+    return claimed
+  }
+  const block = wasm.toHtmlWithRenderers(MERMAID, {
+    transforms: [versioned], renderers: { 'ex.mermaid': { version: '2', static: node => `<svg>${node.fallback[0].value.trim()}</svg>` } }, mode: 'static',
+  })
+  assert.equal(block.html, '<svg>graph TD;</svg>')
+  assert.deepEqual(block.diagnostics, [])
+
+  const inline = tree => {
+    tree.extensions = [{ name: 'ex.inline', version: '2', required: false, slots: [] }]
+    tree.children[0].children = [{ type: 'inline_extension', name: 'ex.inline', version: '2', children: [], fallback: [{ type: 'text', value: 'x' }] }]
+    return tree
+  }
+  const rendered = wasm.toHtmlWithRenderers('x', {
+    transforms: [inline], renderers: { 'ex.inline': { version: '2', interactive: node => `<i>${node.fallback[0].value}</i>` } },
+  })
+  assert.equal(rendered.html, '<p><i>x</i></p>')
+  assert.deepEqual(rendered.diagnostics, [])
+})

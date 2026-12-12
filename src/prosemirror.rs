@@ -9,7 +9,11 @@ use wasm_bindgen::prelude::*;
 
 fn error(e: &api::Error) -> JsValue {
     let exception = js_sys::Error::new(&e.to_string());
-    exception.set_name(e.spec_name());
+    exception.set_name(if matches!(e, api::Error::ProseMirror { .. }) {
+        "ProseMirrorError"
+    } else {
+        e.spec_name()
+    });
     let _ = js_sys::Reflect::set(
         &exception,
         &"category".into(),

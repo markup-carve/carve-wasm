@@ -48,25 +48,39 @@ impl Renderer for HostFunction {
         node: &api::ast::Node,
         _cx: &RenderContext<'_>,
     ) -> Result<api::Output, api::Error> {
-        let name: &str = match node {
-            api::ast::Node::BlockExtension(ext) => ext.name.as_ref(),
-            api::ast::Node::InlineExtension(ext) => ext.name.as_ref(),
-            api::ast::Node::LeafExtension(ext) => ext.name.as_ref(),
+        let (name, version, inline): (&str, &str, bool) = match node {
+            api::ast::Node::BlockExtension(ext) => (ext.name.as_ref(), ext.version.as_ref(), false),
+            api::ast::Node::InlineExtension(ext) => (
+                ext.name.as_ref(),
+                ext.version.as_ref().map(AsRef::as_ref).unwrap_or("1"),
+                true,
+            ),
+            api::ast::Node::LeafExtension(ext) => (ext.name.as_ref(), "1", false),
             _ => return Err(host_error("host renderer received a non-extension node")),
         };
-        let declaration = ExtensionDeclaration::new(name, "1");
+        let declaration = ExtensionDeclaration::new(name, version);
         let mut document = api::parse("", &api::ParseOptions::default())?.into_document();
-        document.children.push(node.clone());
+        if inline {
+            let mut paragraph = api::ast::Paragraph::default();
+            paragraph.children.push(node.clone());
+            document
+                .children
+                .push(api::ast::Node::Paragraph(Box::new(paragraph)));
+        } else {
+            document.children.push(node.clone());
+        }
         document.extensions = Some(vec![declaration.clone()]);
         let mut read = TreeReadOptions::default();
         read.extensions = std::slice::from_ref(&declaration);
         let tree = Tree::try_from_document(&document, &read)?;
         let value: Value = serde_json::from_str(&api::encode_tree(&tree)).map_err(host_error)?;
-        let value = value["children"]
-            .get(0)
-            .cloned()
-            .ok_or_else(|| host_error("no extension node"))?;
-        let arg = to_js(&value).map_err(|e| host_error(js_message(&e)))?;
+        let node_value = &value["children"][0];
+        let value = if inline {
+            &node_value["children"][0]
+        } else {
+            node_value
+        };
+        let arg = to_js(value).map_err(|e| host_error(js_message(&e)))?;
         let result = self
             .0
             .call1(&JsValue::NULL, &arg)
@@ -135,94 +149,118 @@ fn count(key: &str, value: &Value, max: u64) -> Result<u64, JsValue> {
         .ok_or_else(|| option_error(format!("{key} must be a count from 0 to {max}")))
 }
 
+fn apply_scalar_option(
+    out: &mut api::RenderOptions,
+    key: &str,
+    item: &Value,
+) -> Result<bool, JsValue> {
+    match key {
+        "mode" => {
+            out.mode = match text(key, item)? {
+                "interactive" => Mode::Interactive,
+                "static" => Mode::Static,
+                _ => return Err(option_error("mode must be interactive or static")),
+            }
+        }
+        "headingIds" => {
+            out.heading_ids = text(key, item)?
+                .parse::<HeadingIds>()
+                .map_err(|_| option_error("invalid headingIds"))?
+        }
+        "profile" => {
+            out.profile = text(key, item)?
+                .parse::<Profile>()
+                .map_err(|_| option_error("invalid profile"))?
+        }
+        "softBreak" => {
+            out.soft_break = text(key, item)?
+                .parse::<SoftBreak>()
+                .map_err(|_| option_error("invalid softBreak"))?
+        }
+        "sections" => out.sections = flag(key, item)?,
+        "rawHtml" => out.raw_html = flag(key, item)?,
+        "sourceLines" => out.source_lines = flag(key, item)?,
+        "smartTypography" => out.smart_typography = flag(key, item)?,
+        "roundtrip" => out.roundtrip = flag(key, item)?,
+        "strictLosses" => out.strict_losses = flag(key, item)?,
+        "headingShift" => out.heading_shift = count(key, item, 5)? as u8,
+        "maxLosses" => out.max_losses = count(key, item, u64::from(u32::MAX))? as usize,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn social_options(key: &str, item: &Value) -> Result<api::Social, JsValue> {
+    let social = string_map(key, item)?;
+    if let Some(name) = social
+        .keys()
+        .find(|name| !matches!(name.as_str(), "mentionUrl" | "tagUrl"))
+    {
+        return Err(option_error(format!("unknown social field {name}")));
+    }
+    let mut options = api::Social::default();
+    options.mention_url = social.get("mentionUrl").cloned();
+    options.tag_url = social.get("tagUrl").cloned();
+    Ok(options)
+}
+
+fn apply_object_option(
+    out: &mut api::RenderOptions,
+    key: &str,
+    item: &Value,
+) -> Result<bool, JsValue> {
+    match key {
+        "symbols" => out.symbols = string_map(key, item)?,
+        "labels" => {
+            for (name, value) in string_map(key, item)? {
+                out.labels
+                    .set(&name, value)
+                    .map_err(|e| option_error(e.to_string()))?;
+            }
+        }
+        "allowLosses" => {
+            out.allow_losses = strings(key, item)?
+                .iter()
+                .map(|name| {
+                    api::DiagnosticCode::from_catalog(name)
+                        .ok_or_else(|| option_error(format!("unknown loss code {name}")))
+                })
+                .collect::<Result<_, _>>()?
+        }
+        "urlPolicy" => {
+            let policy = item
+                .as_object()
+                .filter(|p| p.len() == 1)
+                .ok_or_else(|| option_error("urlPolicy must have exactly one of allow or deny"))?;
+            out.url_policy = if let Some(deny) = policy.get("deny") {
+                UrlPolicy::Deny(strings(key, deny)?)
+            } else if let Some(allow) = policy.get("allow") {
+                UrlPolicy::Allow(strings(key, allow)?)
+            } else {
+                return Err(option_error("urlPolicy must have allow or deny"));
+            };
+        }
+        "social" => out.social = Some(social_options(key, item)?),
+        "extensions" => {}
+        "includes" => {
+            return Err(option_error(
+                "includes takes a resolver function, or an object with resolver",
+            ))
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 /// The render options this call reads, from the JSON part of `options`.
 fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::RenderOptions, JsValue> {
     let mut out = api::RenderOptions::default();
     for (key, item) in map {
-        match key.as_str() {
-            "mode" => {
-                out.mode = match text(key, item)? {
-                    "interactive" => Mode::Interactive,
-                    "static" => Mode::Static,
-                    _ => return Err(option_error("mode must be interactive or static")),
-                }
-            }
-            "headingIds" => {
-                out.heading_ids = text(key, item)?
-                    .parse::<HeadingIds>()
-                    .map_err(|_| option_error("invalid headingIds"))?
-            }
-            "profile" => {
-                out.profile = text(key, item)?
-                    .parse::<Profile>()
-                    .map_err(|_| option_error("invalid profile"))?
-            }
-            "softBreak" => {
-                out.soft_break = text(key, item)?
-                    .parse::<SoftBreak>()
-                    .map_err(|_| option_error("invalid softBreak"))?
-            }
-            "sections" => out.sections = flag(key, item)?,
-            "rawHtml" => out.raw_html = flag(key, item)?,
-            "sourceLines" => out.source_lines = flag(key, item)?,
-            "smartTypography" => out.smart_typography = flag(key, item)?,
-            "roundtrip" => out.roundtrip = flag(key, item)?,
-            "strictLosses" => out.strict_losses = flag(key, item)?,
-            "symbols" => out.symbols = string_map(key, item)?,
-            "labels" => {
-                for (name, value) in string_map(key, item)? {
-                    out.labels
-                        .set(&name, value)
-                        .map_err(|e| option_error(e.to_string()))?;
-                }
-            }
-            "allowLosses" => {
-                out.allow_losses = strings(key, item)?
-                    .iter()
-                    .map(|name| {
-                        api::DiagnosticCode::from_catalog(name)
-                            .ok_or_else(|| option_error(format!("unknown loss code {name}")))
-                    })
-                    .collect::<Result<_, _>>()?
-            }
-            "headingShift" => out.heading_shift = count(key, item, 5)? as u8,
-            "maxLosses" => out.max_losses = count(key, item, u64::from(u32::MAX))? as usize,
-            "urlPolicy" => {
-                let policy = item.as_object().filter(|p| p.len() == 1).ok_or_else(|| {
-                    option_error("urlPolicy must have exactly one of allow or deny")
-                })?;
-                out.url_policy = if let Some(deny) = policy.get("deny") {
-                    UrlPolicy::Deny(strings(key, deny)?)
-                } else if let Some(allow) = policy.get("allow") {
-                    UrlPolicy::Allow(strings(key, allow)?)
-                } else {
-                    return Err(option_error("urlPolicy must have allow or deny"));
-                };
-            }
-            "social" => {
-                let social = string_map(key, item)?;
-                if let Some(name) = social
-                    .keys()
-                    .find(|name| !matches!(name.as_str(), "mentionUrl" | "tagUrl"))
-                {
-                    return Err(option_error(format!("unknown social field {name}")));
-                }
-                let mut options = carve::api::Social::default();
-                options.mention_url = social.get("mentionUrl").cloned();
-                options.tag_url = social.get("tagUrl").cloned();
-                out.social = Some(options);
-            }
-            "extensions" => {}
-            "includes" => {
-                return Err(option_error(
-                    "includes takes a resolver function, or an object with resolver",
-                ))
-            }
-            _ => {
-                return Err(option_error(format!(
-                    "toHtmlWithRenderers does not read option {key}"
-                )))
-            }
+        if !apply_scalar_option(&mut out, key, item)? && !apply_object_option(&mut out, key, item)?
+        {
+            return Err(option_error(format!(
+                "toHtmlWithRenderers does not read option {key}"
+            )));
         }
     }
     Ok(out)
@@ -300,6 +338,99 @@ fn host_renderers(name: &str, value: &JsValue) -> Result<Extension, JsValue> {
     Ok(extension)
 }
 
+struct RendererSelection {
+    selected: BTreeMap<String, bool>,
+    standard: serde_json::Map<String, Value>,
+    host_extensions: Vec<Extension>,
+}
+
+fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
+    let mut selection = RendererSelection {
+        selected: BTreeMap::new(),
+        standard: serde_json::Map::new(),
+        host_extensions: Vec::new(),
+    };
+    if renderers.is_object() {
+        for name in Object::keys(renderers.unchecked_ref::<Object>()).iter() {
+            let name = name.as_string().unwrap_or_default();
+            let value = Reflect::get(renderers, &name.as_str().into())?;
+            if let Some(aria) = standard_selection(&value)? {
+                selection.standard.insert(
+                    name.clone(),
+                    from_js(&value).map_err(|e| option_error(js_message(&e)))?,
+                );
+                selection.selected.insert(name, aria);
+            } else if crate::STANDARD_EXTENSIONS.contains(&name.as_str()) {
+                return Err(option_error(format!(
+                    "renderers: {name}: a standard extension takes \"standard\"; host renderers render host extensions (C2-T-010)"
+                )));
+            } else {
+                selection
+                    .host_extensions
+                    .push(host_renderers(&name, &value)?);
+            }
+        }
+    } else if !renderers.is_undefined() && !renderers.is_null() {
+        return Err(option_error("renderers must be an object"));
+    }
+    Ok(selection)
+}
+
+fn enable_extensions(
+    host: &mut api::Carve,
+    names: Option<&Value>,
+    selected: &BTreeMap<String, bool>,
+) -> Result<(), JsValue> {
+    if let Some(names) = names {
+        for name in strings("extensions", names)? {
+            match selected.get(&name) {
+                Some(true) if name == "carve.codeGroup" => host
+                    .register(api::extensions::code_group({
+                        let mut options = api::extensions::CodeGroupOptions::default();
+                        options.mode = api::extensions::CodeGroupMode::Aria;
+                        options
+                    }))
+                    .map_err(|e| option_error(e.to_string()))?,
+                aria => {
+                    let extension = name
+                        .parse::<api::StandardExtension>()
+                        .map_err(|e| option_error(e.to_string()))?;
+                    let mut standard_options =
+                        api::StandardOptions::new().with_renderer(aria.is_some());
+                    if aria == Some(&true) && name == "carve.tabs" {
+                        standard_options =
+                            standard_options.with_tabs_mode(api::extensions::TabsMode::Aria);
+                    }
+                    host.enable_standard(extension, standard_options)
+                        .map_err(|e| option_error(e.to_string()))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn register_transforms(host: &mut api::Carve, transforms: &JsValue) -> Result<(), JsValue> {
+    if transforms.is_undefined() || transforms.is_null() {
+        return Ok(());
+    }
+    let list = transforms
+        .dyn_ref::<js_sys::Array>()
+        .ok_or_else(|| option_error("transforms must be a list of functions"))?;
+    for (index, item) in list.iter().enumerate() {
+        let callback = function(&item)
+            .ok_or_else(|| option_error("transforms must be a list of functions"))?;
+        let extension = Extension::new(ExtensionDeclaration::new(
+            format!("host.transform.{index}"),
+            "1",
+        ))
+        .with_transform(HostFunction(callback));
+        host.register_extension(extension)
+            .map_err(|e| option_error(e.to_string()))?;
+    }
+    Ok(())
+}
+
 fn engine_error(error: api::Error) -> JsValue {
     let exception = js_sys::Error::new(&error.to_string());
     let _ = Reflect::set(&exception, &"name".into(), &error.spec_name().into());
@@ -358,87 +489,24 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     let mut opts = read_options(map)?;
     opts.includes = includes;
 
-    let mut selected: BTreeMap<String, bool> = BTreeMap::new();
-    let mut standard = serde_json::Map::new();
-    let mut host_extensions = Vec::new();
-    if renderers.is_object() {
-        for name in Object::keys(renderers.unchecked_ref::<Object>()).iter() {
-            let name = name.as_string().unwrap_or_default();
-            let value = Reflect::get(&renderers, &name.as_str().into())?;
-            if let Some(aria) = standard_selection(&value)? {
-                standard.insert(
-                    name.clone(),
-                    from_js(&value).map_err(|e| option_error(js_message(&e)))?,
-                );
-                selected.insert(name, aria);
-            } else if crate::STANDARD_EXTENSIONS.contains(&name.as_str()) {
-                return Err(option_error(format!(
-                    "renderers: {name}: a standard extension takes \"standard\"; host renderers render host extensions (C2-T-010)"
-                )));
-            } else {
-                host_extensions.push(host_renderers(&name, &value)?);
-            }
-        }
-    } else if !renderers.is_undefined() && !renderers.is_null() {
-        return Err(option_error("renderers must be an object"));
-    }
+    let selection = select_renderers(&renderers)?;
 
     // The engine's own option reader checks the extension names and the
     // standard selections, so this call refuses what `render` refuses.
     let check = serde_json::json!({
         "call": "render",
         "source": "",
-        "options": {"extensions": map.get("extensions").cloned().unwrap_or(Value::Array(Vec::new())), "renderers": standard},
+        "options": {"extensions": map.get("extensions").cloned().unwrap_or(Value::Array(Vec::new())), "renderers": selection.standard},
     });
     crate::run(check)?;
 
     let mut host = api::Carve::new();
-    if let Some(names) = map.get("extensions") {
-        for name in strings("extensions", names)? {
-            match selected.get(&name) {
-                Some(true) if name == "carve.codeGroup" => host
-                    .register(api::extensions::code_group({
-                        let mut options = api::extensions::CodeGroupOptions::default();
-                        options.mode = api::extensions::CodeGroupMode::Aria;
-                        options
-                    }))
-                    .map_err(|e| option_error(e.to_string()))?,
-                aria => {
-                    let extension = name
-                        .parse::<api::StandardExtension>()
-                        .map_err(|e| option_error(e.to_string()))?;
-                    let mut standard_options =
-                        api::StandardOptions::new().with_renderer(aria.is_some());
-                    if aria == Some(&true) && name == "carve.tabs" {
-                        standard_options =
-                            standard_options.with_tabs_mode(api::extensions::TabsMode::Aria);
-                    }
-                    host.enable_standard(extension, standard_options)
-                        .map_err(|e| option_error(e.to_string()))?;
-                }
-            }
-        }
-    }
-    for extension in host_extensions {
+    enable_extensions(&mut host, map.get("extensions"), &selection.selected)?;
+    for extension in selection.host_extensions {
         host.register_extension(extension)
             .map_err(|e| option_error(e.to_string()))?;
     }
-    if !transforms.is_undefined() && !transforms.is_null() {
-        let list = transforms
-            .dyn_ref::<js_sys::Array>()
-            .ok_or_else(|| option_error("transforms must be a list of functions"))?;
-        for (index, item) in list.iter().enumerate() {
-            let callback = function(&item)
-                .ok_or_else(|| option_error("transforms must be a list of functions"))?;
-            let extension = Extension::new(ExtensionDeclaration::new(
-                format!("host.transform.{index}"),
-                "1",
-            ))
-            .with_transform(HostFunction(callback));
-            host.register_extension(extension)
-                .map_err(|e| option_error(e.to_string()))?;
-        }
-    }
+    register_transforms(&mut host, &transforms)?;
 
     let rendered = host
         .render_with_diagnostics(source, &opts)

@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: markup-carve/carve-rs
-          ref: 4c3cb2c841751fca20ea14a1833ad2328324758b
+          ref: 35fe1bc363b5e31585e1a764f3f32a5e7a106cb6
           path: engine
       - run: npm run test:conformance
         env:
