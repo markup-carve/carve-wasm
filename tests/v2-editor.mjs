@@ -150,3 +150,24 @@ test('typed host renderers keep inline placement and extension versions', () => 
   assert.equal(rendered.html, '<p><i>x</i></p>')
   assert.deepEqual(rendered.diagnostics, [])
 })
+
+test('host renderers retain nested extension declarations', () => {
+  const nested = tree => {
+    tree.extensions = ['ex.outer', 'ex.inner'].map(name => ({ name, version: '1', required: false, slots: [] }))
+    const fallback = tree.children[0]
+    tree.children = [{
+      type: 'block_extension', name: 'ex.outer', version: '1',
+      children: [{ type: 'block_extension', name: 'ex.inner', version: '1', children: [], fallback: [fallback] }],
+      fallback: [fallback],
+    }]
+    return tree
+  }
+  const result = wasm.toHtmlWithRenderers(MERMAID, {
+    mode: 'static', transforms: [nested], renderers: {
+      'ex.outer': { static: node => `<div>${node.children[0].name}</div>` },
+      'ex.inner': { static: () => '<i>inner</i>' },
+    },
+  })
+  assert.equal(result.html, '<div>ex.inner</div>')
+  assert.deepEqual(result.diagnostics, [])
+})

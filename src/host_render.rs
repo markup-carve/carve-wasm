@@ -9,10 +9,14 @@ use carve::api::{
 use js_sys::{Function, Object, Reflect};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 use wasm_bindgen::prelude::*;
 
 /// A JS function the engine calls during the render.
-struct HostFunction(Function);
+struct HostFunction {
+    callback: Function,
+    declarations: Arc<Mutex<Vec<ExtensionDeclaration>>>,
+}
 
 // SAFETY: wasm32-unknown-unknown without atomics runs on one thread, so the
 // function is never touched from another. The engine requires the bounds.
@@ -69,9 +73,20 @@ impl Renderer for HostFunction {
         } else {
             document.children.push(node.clone());
         }
-        document.extensions = Some(vec![declaration.clone()]);
+        let mut declarations = self
+            .declarations
+            .lock()
+            .map_err(|e| host_error(e.to_string()))?
+            .clone();
+        if !declarations
+            .iter()
+            .any(|item| item.name == name && item.version == version)
+        {
+            declarations.push(declaration);
+        }
+        document.extensions = Some(declarations.clone());
         let mut read = TreeReadOptions::default();
-        read.extensions = std::slice::from_ref(&declaration);
+        read.extensions = &declarations;
         let tree = Tree::try_from_document(&document, &read)?;
         let value: Value = serde_json::from_str(&api::encode_tree(&tree)).map_err(host_error)?;
         let node_value = &value["children"][0];
@@ -82,7 +97,7 @@ impl Renderer for HostFunction {
         };
         let arg = to_js(value).map_err(|e| host_error(js_message(&e)))?;
         let result = self
-            .0
+            .callback
             .call1(&JsValue::NULL, &arg)
             .map_err(|e| host_error(js_message(&e)))?;
         result
@@ -97,11 +112,17 @@ impl DocumentTransform for HostFunction {
         let value: Value = serde_json::from_str(&api::encode_tree(&view)).map_err(host_error)?;
         let arg = to_js(&value).map_err(|e| host_error(js_message(&e)))?;
         let result = self
-            .0
+            .callback
             .call1(&JsValue::NULL, &arg)
             .map_err(|e| host_error(js_message(&e)))?;
         let next = from_js(&result).map_err(|e| host_error(js_message(&e)))?;
-        api::decode_tree(&next.to_string(), &TreeReadOptions::default())
+        let tree = api::decode_tree(&next.to_string(), &TreeReadOptions::default())?;
+        *self
+            .declarations
+            .lock()
+            .map_err(|e| host_error(e.to_string()))? =
+            tree.document().extensions.clone().unwrap_or_default();
+        Ok(tree)
     }
 }
 
@@ -295,12 +316,16 @@ fn standard_selection(value: &JsValue) -> Result<Option<bool>, JsValue> {
     Ok(None)
 }
 
-fn host_renderers(name: &str, value: &JsValue) -> Result<Extension, JsValue> {
+fn host_renderers(
+    name: &str,
+    value: &JsValue,
+    declarations: &Arc<Mutex<Vec<ExtensionDeclaration>>>,
+) -> Result<Extension, JsValue> {
     let mut version = "1".to_string();
-    let mut renderers: Vec<(Channel, HostFunction)> = Vec::new();
+    let mut renderers: Vec<(Channel, Function)> = Vec::new();
     if let Some(callback) = function(value) {
-        renderers.push((Channel::Interactive, HostFunction(callback.clone())));
-        renderers.push((Channel::BuildTime, HostFunction(callback)));
+        renderers.push((Channel::Interactive, callback.clone()));
+        renderers.push((Channel::BuildTime, callback));
     } else if value.is_object() {
         for key in Object::keys(value.unchecked_ref::<Object>()).iter() {
             let key = key.as_string().unwrap_or_default();
@@ -323,7 +348,7 @@ fn host_renderers(name: &str, value: &JsValue) -> Result<Extension, JsValue> {
             let callback = function(&item).ok_or_else(|| {
                 option_error(format!("renderers: {name}: {key} must be a function"))
             })?;
-            renderers.push((channel, HostFunction(callback)));
+            renderers.push((channel, callback));
         }
     } else {
         return Err(option_error(format!(
@@ -333,7 +358,13 @@ fn host_renderers(name: &str, value: &JsValue) -> Result<Extension, JsValue> {
     let mut extension =
         Extension::new(ExtensionDeclaration::new(name, version)).with_trusted_raw(true);
     for (channel, renderer) in renderers {
-        extension = extension.with_renderer(channel, HostFunction(renderer.0));
+        extension = extension.with_renderer(
+            channel,
+            HostFunction {
+                callback: renderer,
+                declarations: Arc::clone(declarations),
+            },
+        );
     }
     Ok(extension)
 }
@@ -342,6 +373,7 @@ struct RendererSelection {
     selected: BTreeMap<String, bool>,
     standard: serde_json::Map<String, Value>,
     host_extensions: Vec<Extension>,
+    declarations: Arc<Mutex<Vec<ExtensionDeclaration>>>,
 }
 
 fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
@@ -349,6 +381,7 @@ fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
         selected: BTreeMap::new(),
         standard: serde_json::Map::new(),
         host_extensions: Vec::new(),
+        declarations: Arc::new(Mutex::new(Vec::new())),
     };
     if renderers.is_object() {
         for name in Object::keys(renderers.unchecked_ref::<Object>()).iter() {
@@ -365,9 +398,11 @@ fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
                     "renderers: {name}: a standard extension takes \"standard\"; host renderers render host extensions (C2-T-010)"
                 )));
             } else {
-                selection
-                    .host_extensions
-                    .push(host_renderers(&name, &value)?);
+                selection.host_extensions.push(host_renderers(
+                    &name,
+                    &value,
+                    &selection.declarations,
+                )?);
             }
         }
     } else if !renderers.is_undefined() && !renderers.is_null() {
@@ -410,7 +445,11 @@ fn enable_extensions(
     Ok(())
 }
 
-fn register_transforms(host: &mut api::Carve, transforms: &JsValue) -> Result<(), JsValue> {
+fn register_transforms(
+    host: &mut api::Carve,
+    transforms: &JsValue,
+    declarations: &Arc<Mutex<Vec<ExtensionDeclaration>>>,
+) -> Result<(), JsValue> {
     if transforms.is_undefined() || transforms.is_null() {
         return Ok(());
     }
@@ -424,7 +463,10 @@ fn register_transforms(host: &mut api::Carve, transforms: &JsValue) -> Result<()
             format!("host.transform.{index}"),
             "1",
         ))
-        .with_transform(HostFunction(callback));
+        .with_transform(HostFunction {
+            callback,
+            declarations: Arc::clone(declarations),
+        });
         host.register_extension(extension)
             .map_err(|e| option_error(e.to_string()))?;
     }
@@ -506,7 +548,7 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
         host.register_extension(extension)
             .map_err(|e| option_error(e.to_string()))?;
     }
-    register_transforms(&mut host, &transforms)?;
+    register_transforms(&mut host, &transforms, &selection.declarations)?;
 
     let rendered = host
         .render_with_diagnostics(source, &opts)
