@@ -28,7 +28,7 @@ fn result_json(parse: &carve::api::incremental::IncrementalParse) -> Result<Stri
     let layout: Value = serde_json::from_str(&parse.layout.to_json()).unwrap_or(Value::Null);
     Ok(json!({
         "source": parse.snapshot.source(),
-        "document": document_json(&parse.tree())?,
+        "document": document_json(parse.tree())?,
         "sourceLayout": layout,
         "changedSource": changed,
         "reusedPreviousTree": parse.reused_previous_tree,

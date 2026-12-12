@@ -43,7 +43,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 [[package]]
 name = "carve-lang"
 version = "0.2.1"
-source = "git+https://github.com/markup-carve/carve-rs?rev=8553d3aa3941ac33f6aeb1e92b483047439fdbb1#8553d3aa3941ac33f6aeb1e92b483047439fdbb1"
+source = "git+https://github.com/markup-carve/carve-rs?rev=4c3cb2c841751fca20ea14a1833ad2328324758b#4c3cb2c841751fca20ea14a1833ad2328324758b"
 dependencies = [
  "aho-corasick",
  "bumpalo",

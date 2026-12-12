@@ -59,7 +59,7 @@ jobs:
         with:
           repository: markup-carve/carve-rs
           path: carve-rs
-          ref: main
+          ref: release/0.2.1-cut
           fetch-depth: 0
 
       # --max-age-days 14: since this manifest started naming an exact `rev`,
@@ -72,7 +72,7 @@ jobs:
       - name: Check the pinned engine revision
         run: |
           python3 scripts/check-branch-engine-pin.py \
-            --engine carve-rs --branch main --max-age-days 14 \
+            --engine carve-rs --branch release/0.2.1-cut --max-age-days 14 \
             --manifest Cargo.toml --lock Cargo.lock
 
       # The sibling binding's pin as a FLOOR. The age check above passes on a
@@ -353,6 +353,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: markup-carve/carve-rs
+          ref: release/0.2.1-cut
           path: carve-rs
           # fetch-depth: 0 so the pinned revision can be read as a tree. A
           # shallow clone has the tip's tree and nothing else, and the pin is

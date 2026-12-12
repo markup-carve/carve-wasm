@@ -27,7 +27,7 @@ source-patches = []
 
 [dependencies]
 # Pin the 0.2.1 release cut until carve-lang 0.2.1 is published.
-carve = { git = "https://github.com/markup-carve/carve-rs", rev = "8553d3aa3941ac33f6aeb1e92b483047439fdbb1", package = "carve-lang", default-features = false, features = ["unstable-incremental"] }
+carve = { git = "https://github.com/markup-carve/carve-rs", rev = "4c3cb2c841751fca20ea14a1833ad2328324758b", package = "carve-lang", default-features = false, features = ["unstable-incremental"] }
 wasm-bindgen = "0.2"
 js-sys = "0.3"
 serde = { version = "1", features = ["derive"] }
