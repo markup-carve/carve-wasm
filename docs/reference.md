@@ -13,7 +13,7 @@ The binding uses the Rust engine's JSON boundary. Calls use 0.2 names, options a
 | `lint(source, options?)` | diagnostic entries |
 | `renderTree(tree, options?)` | HTML string |
 | `encodeTree(tree)`, `decodeTree(json)` | JSON text or a 0.2 tree |
-| `migrateTree(oldTree)` | 2.0 tree and record |
+| `migrateTree(oldTree)` | 3.0 tree and record |
 | `includeDependencies(tree, file?)` | dependency entries |
 | `write(tree, target, options?)` | registered writer output |
 | `writeWithDiagnostics(tree, target, options?)` | writer output and diagnostic record |

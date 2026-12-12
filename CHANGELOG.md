@@ -9,9 +9,21 @@ their own.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Breaking
+
+- Trees and envelopes now use AST 3.0. AST 2.x input must be passed through `migrateTree` before a tree reader accepts it (markup-carve/carve#7780).
+- The 0.2.1 engine keeps `<=>` as literal text. The six long-arrow spellings now render as long-arrow symbols, so documents using those sequences can render differently from 0.2.0.
+
 ### Fixes
 
 - `version()` returns the package version again instead of `0.2 development` (#223).
+- Host includes, extension renderers and transforms, incremental parsing, and the ProseMirror bridge work with the engine's typed 0.2.1 API.
+
+### Improvements
+
+- Built on carve 0.2.1, with its parser, renderer, importer, writer, and lint fixes.
 
 ## [0.2.0] - 2026-12-04
 

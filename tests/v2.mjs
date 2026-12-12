@@ -53,7 +53,7 @@ test('C2-A-012 encodeEnvelope and validateTree pass through the JSON boundary', 
   const validated = JSON.parse(wasm.call(JSON.stringify({ call: 'validateTree', tree })))
   assert.deepEqual(validated.ok, {})
   const encoded = JSON.parse(wasm.call(JSON.stringify({ call: 'encodeEnvelope', tree })))
-  assert.equal(JSON.parse(encoded.ok.json).astVersion, '2.0')
+  assert.equal(JSON.parse(encoded.ok.json).astVersion, '3.0')
 })
 test('C2-T-022 includeDependencies returns a record', () => {
   assert.ok(Array.isArray(wasm.includeDependencies(wasm.parse('Hello'))))
@@ -169,6 +169,22 @@ test('C2-A-003: parseWithLayout returns a layout sidecar', () => {
 })
 test('C2-A-178: migrateTree returns a 0.2 tree', () => {
   const result = wasm.migrateTree({ type: 'document', children: [] })
-  assert.equal(result.tree.astVersion, '2.0')
+  assert.equal(result.tree.astVersion, '3.0')
   assert.deepEqual(result.tree.children, [])
+})
+
+// C2-I-115: the 0.2.1 engine recognizes the six long-arrow spellings.
+test('long arrows and literal comparison arrow follow the pinned engine', () => {
+  assert.equal(wasm.render('<=>'), '<p>&lt;=&gt;</p>')
+  for (const [source, glyph, kind] of [
+    ['--->', '⟶', 'long_rightwards_arrow'],
+    ['<---', '⟵', 'long_leftwards_arrow'],
+    ['<--->', '⟷', 'long_left_right_arrow'],
+    ['===>', '⟹', 'long_rightwards_double_arrow'],
+    ['<===', '⟸', 'long_leftwards_double_arrow'],
+    ['<===>', '⟺', 'long_left_right_double_arrow'],
+  ]) {
+    assert.equal(wasm.render(source), `<p>${glyph}</p>`)
+    assert.equal(wasm.parse(source).children[0].children[0].kind, kind)
+  }
 })
