@@ -9,7 +9,9 @@ their own.
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-12
+## [0.2.1] - 2026-12-14
+
+Republishes the withdrawn 0.3.0 under the 0.2 line it belongs to; the package contents are the same as 0.3.0.
 
 ### Breaking
 
