@@ -9,6 +9,16 @@ their own.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-15
+
+### Fixes
+
+- Markdown export escapes a literal `!` before a link so the link stays a link when read back. HTML import preserves the `lang` attribute on reference definitions (#232).
+
+### Improvements
+
+- Built on carve-rs 0.2.2, with less repeated work when looking up JSON node kinds and parser diagnostics (#232).
+
 ## [0.2.1] - 2026-12-14
 
 Republishes the withdrawn 0.3.0 under the 0.2 line it belongs to; the package contents are the same as 0.3.0.
