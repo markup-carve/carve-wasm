@@ -188,3 +188,27 @@ test('long arrows and literal comparison arrow follow the pinned engine', () => 
     assert.equal(wasm.parse(source).children[0].children[0].kind, kind)
   }
 })
+
+// carve-rs 0.2.3 (markup-carve/carve#8308): style rules are off until `rules` turns them on.
+test('lint style rules are opt-in through the rules option', () => {
+  const codes = (options) => wasm.lint('```\nx\n  ```\n', options).map((entry) => entry.code)
+  assert.deepEqual(codes(), [])
+  assert.deepEqual(codes({ rules: { 'fence-closer-indented': 'on' } }), ['fence-closer-indented'])
+  assert.deepEqual(wasm.lint('Send GET /health\n'), [])
+})
+
+// C2-B fence openers (markup-carve/carve#8304): attributes after the info string.
+test('a code fence opener carries attributes', () => {
+  assert.equal(
+    wasm.render('```js {#id .k}\ncode\n```\n'),
+    '<pre id="id" class="k"><code class="language-js">code\n</code></pre>',
+  )
+})
+
+// C2-H-226 and C2-H-227: frontmatter survives an HTML round trip.
+test('frontmatter survives render with roundtrip and HTML import', () => {
+  const source = '---\ntitle: Doc\n---\n\nBody.\n'
+  const html = wasm.render(source, { roundtrip: true })
+  assert.equal(html, '<template data-carve-frontmatter>---\ntitle: Doc\n---</template>\n<p>Body.</p>')
+  assert.equal(wasm.importDocument(html, 'html').source, source)
+})

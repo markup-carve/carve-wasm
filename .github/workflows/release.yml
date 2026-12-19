@@ -76,7 +76,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: markup-carve/carve-rs
-          ref: 0.2.2
+          ref: 0.2.3
           path: carve-rs
           fetch-depth: 0
 
