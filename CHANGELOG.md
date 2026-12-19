@@ -9,6 +9,18 @@ their own.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-19
+
+### Fixes
+
+- Built on carve-rs 0.2.3, with exact diagnostic positions, fixes to the writer, lint and HTML import, and editor saves that keep whitespace in link addresses and multiline image descriptions (#234).
+- Updates serde_json to 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659, including a stack overflow on deeply nested JSON (#234).
+
+### Improvements
+
+- Style lint rules are opt-in: `lint` reports them only when the `rules` option turns them on, and six warnings use narrower criteria (#234).
+- Code fence openers accept attributes, and frontmatter survives an HTML round trip with `roundtrip: true` (#234).
+
 ## [0.2.2] - 2026-12-15
 
 ### Fixes
