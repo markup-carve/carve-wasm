@@ -16,7 +16,7 @@ fn document_json(document: &carve::api::Document) -> Result<Value, JsValue> {
     let tree =
         carve::api::Tree::try_from_document(document, &carve::api::TreeReadOptions::default())
             .map_err(|e| error(&e.to_string()))?;
-    serde_json::from_str(&carve::api::encode_tree(&tree)).map_err(|e| error(&e.to_string()))
+    crate::engine_json(&carve::api::encode_tree(&tree)).map_err(|e| error(&e.to_string()))
 }
 
 fn result_json(parse: &carve::api::incremental::IncrementalParse) -> Result<String, JsValue> {
@@ -120,7 +120,8 @@ impl ParserSession {
         let changes = text_changes(changes)?;
         let next = carve::api::incremental::reparse(&self.parse.snapshot, &changes)
             .map_err(|e| type_error(&e.to_string()))?;
+        let result = result_json(&next)?;
         self.parse = next;
-        self.snapshot()
+        Ok(result)
     }
 }

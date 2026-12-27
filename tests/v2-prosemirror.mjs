@@ -44,6 +44,13 @@ test('fromProseMirrorWithReport gives origins, pointers and ignored attributes',
   assert.deepEqual(loaded.origins, [0, 1, 2])
 })
 
+test('fromProseMirrorWithReport reads a deeply nested document', () => {
+  for (const depth of [31, 200]) {
+    const { doc } = wasm.toProseMirror('- '.repeat(depth) + 'x\n')
+    assert.deepEqual(wasm.fromProseMirrorWithReport(doc).tree, wasm.fromProseMirror(doc))
+  }
+})
+
 test('the options take a URL policy and a mapping', () => {
   const blanked = wasm.toProseMirror('[no](javascript:alert(1))', { urlPolicy: { allow: ['https'] } })
   assert.deepEqual(blanked.blanked, ['javascript:alert(1)'])

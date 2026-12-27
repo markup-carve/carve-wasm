@@ -61,8 +61,18 @@ fn run(request: Value) -> Result<Value, JsValue> {
     respond(&carve::api::json::call(&request.to_string()))
 }
 
+/// Reads JSON the engine wrote. The engine bounds its nesting at 200 levels a
+/// tree, which is deeper in JSON than the default limit of `serde_json`.
+fn engine_json(text: &str) -> serde_json::Result<Value> {
+    let mut reader = serde_json::Deserializer::from_str(text);
+    reader.disable_recursion_limit();
+    let value = serde::Deserialize::deserialize(&mut reader)?;
+    reader.end()?;
+    Ok(value)
+}
+
 fn respond(response: &str) -> Result<Value, JsValue> {
-    let result: Value = serde_json::from_str(response)
+    let result: Value = engine_json(response)
         .map_err(|e| js_sys::Error::new(&format!("invalid engine response: {e}")))?;
     if let Some(error) = result.get("error") {
         return Err(error_from_response(error));

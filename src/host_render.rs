@@ -39,11 +39,15 @@ fn to_js(value: &Value) -> Result<JsValue, JsValue> {
     js_sys::JSON::parse(&value.to_string())
 }
 
-fn from_js(value: &JsValue) -> Result<Value, JsValue> {
-    let text = js_sys::JSON::stringify(value)?
+fn json_text(value: &JsValue) -> Result<String, JsValue> {
+    js_sys::JSON::stringify(value)?
         .as_string()
-        .ok_or_else(|| JsValue::from(js_sys::TypeError::new("value has no JSON form")))?;
-    serde_json::from_str(&text).map_err(|e| js_sys::TypeError::new(&e.to_string()).into())
+        .ok_or_else(|| js_sys::TypeError::new("value has no JSON form").into())
+}
+
+fn from_js(value: &JsValue) -> Result<Value, JsValue> {
+    serde_json::from_str(&json_text(value)?)
+        .map_err(|e| js_sys::TypeError::new(&e.to_string()).into())
 }
 
 impl Renderer for HostFunction {
@@ -88,7 +92,7 @@ impl Renderer for HostFunction {
         let mut read = TreeReadOptions::default();
         read.extensions = &declarations;
         let tree = Tree::try_from_document(&document, &read)?;
-        let value: Value = serde_json::from_str(&api::encode_tree(&tree)).map_err(host_error)?;
+        let value = crate::engine_json(&api::encode_tree(&tree)).map_err(host_error)?;
         let node_value = &value["children"][0];
         let value = if inline {
             &node_value["children"][0]
@@ -109,14 +113,14 @@ impl Renderer for HostFunction {
 
 impl DocumentTransform for HostFunction {
     fn transform(&self, view: Tree) -> Result<Tree, api::Error> {
-        let value: Value = serde_json::from_str(&api::encode_tree(&view)).map_err(host_error)?;
-        let arg = to_js(&value).map_err(|e| host_error(js_message(&e)))?;
+        let arg = js_sys::JSON::parse(&api::encode_tree(&view))
+            .map_err(|e| host_error(js_message(&e)))?;
         let result = self
             .callback
             .call1(&JsValue::NULL, &arg)
             .map_err(|e| host_error(js_message(&e)))?;
-        let next = from_js(&result).map_err(|e| host_error(js_message(&e)))?;
-        let tree = api::decode_tree(&next.to_string(), &TreeReadOptions::default())?;
+        let next = json_text(&result).map_err(|e| host_error(js_message(&e)))?;
+        let tree = api::decode_tree(&next, &TreeReadOptions::default())?;
         *self
             .declarations
             .lock()

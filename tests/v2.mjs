@@ -48,6 +48,22 @@ test('C2-T-005 encodeTree and decodeTree round-trip 0.2 JSON', () => {
   const tree = wasm.parse(title)
   assert.deepEqual(wasm.decodeTree(wasm.encodeTree(tree)), tree)
 })
+// C2-A-171: the engine reads lists and quotes nested 200 levels deep.
+const nestedDepth = (node) => 1 + Math.max(0, ...(node.children ?? []).map(nestedDepth))
+test('a tree as deep as the engine allows crosses the binding', () => {
+  for (const source of ['- '.repeat(31) + 'x\n', '- '.repeat(200) + 'x\n', '> '.repeat(62) + 'x\n', '> '.repeat(200) + 'x\n']) {
+    const tree = JSON.parse(wasm.call(JSON.stringify({ call: 'parse', source }))).ok.tree
+    assert.ok(nestedDepth(tree) > 62)
+    assert.deepEqual(wasm.parse(source), tree)
+    assert.deepEqual(wasm.parseWithDiagnostics(source).tree, tree)
+    assert.deepEqual(wasm.parseWithLayout(source).tree, tree)
+    assert.deepEqual(wasm.decodeTree(wasm.encodeTree(tree)), tree)
+    assert.deepEqual(JSON.parse(wasm.parseSnapshot(source)).document, tree)
+    assert.equal(wasm.renderTree(tree), wasm.render(source))
+    assert.equal(wasm.toMarkdown(source), wasm.write(tree, 'markdown'))
+    assert.deepEqual(wasm.importDocument(wasm.render(source), 'html').tree.type, 'document')
+  }
+})
 test('C2-A-012 encodeEnvelope and validateTree pass through the JSON boundary', () => {
   const tree = wasm.parse('Hello')
   const validated = JSON.parse(wasm.call(JSON.stringify({ call: 'validateTree', tree })))

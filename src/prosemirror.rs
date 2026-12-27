@@ -109,7 +109,7 @@ pub fn from_prose_mirror_with_report(
         .iter()
         .map(|i| json!({"path": i.path, "type": i.node_type, "attribute": i.attribute, "value": i.value}))
         .collect();
-    let tree: Value = serde_json::from_str(&api::encode_tree(&saved.tree))
+    let tree: Value = crate::engine_json(&api::encode_tree(&saved.tree))
         .map_err(|e| js_sys::Error::new(&e.to_string()))?;
     js_sys::JSON::parse(
         &json!({"tree": tree, "origins": saved.origins, "pointers": saved.pointers, "ignored": ignored})
