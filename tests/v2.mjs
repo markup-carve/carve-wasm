@@ -107,7 +107,7 @@ test('a tree object is read once and may share its parts', () => {
   const past = quoted(625)
   let node = past
   while (node.children.length) node = node.children[0]
-  node.children = { get unread() { throw new Error('read') } }
+  Object.defineProperty(node, 'unread', { enumerable: true, get() { throw new Error('read') } })
   assert.throws(() => wasm.renderTree(past), { name: 'CarveTreeError', reason: 'too-deep' })
   const self = { type: 'block_quote', get children() { if (this.seen) throw new Error('read twice'); this.seen = true; return [self] } }
   assert.throws(() => wasm.renderTree(treeOf(self)), { name: 'CarveTreeError', reason: 'too-deep' })
