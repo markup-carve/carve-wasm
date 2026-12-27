@@ -103,10 +103,23 @@ test('a tree object is read once and may share its parts', () => {
   const once = { type: 'paragraph', get children() { return reads++ ? [] : [text] } }
   assert.equal(wasm.renderTree(treeOf(once)), '<p>a</p>')
   assert.equal(reads, 1)
+
+  const past = quoted(625)
+  let node = past
+  while (node.children.length) node = node.children[0]
+  node.children = { get unread() { throw new Error('read') } }
+  assert.throws(() => wasm.renderTree(past), { name: 'CarveTreeError', reason: 'too-deep' })
+  const self = { type: 'block_quote', get children() { if (this.seen) throw new Error('read twice'); this.seen = true; return [self] } }
+  assert.throws(() => wasm.renderTree(treeOf(self)), { name: 'CarveTreeError', reason: 'too-deep' })
 })
 test('a tree object with other JavaScript values', () => {
   const map = new Map(Object.entries({ ...treeOf(null), children: [new Map([['type', 'thematic_break']])] }))
   assert.equal(wasm.renderTree(map), '<hr>')
+  map.entries = undefined
+  assert.equal(wasm.renderTree(map), '<hr>')
+  const list = treeOf({ type: 'thematic_break' })
+  list.children[Symbol.iterator] = function * () {}
+  assert.equal(wasm.renderTree(list), '<hr>')
   for (const value of [() => 1, Symbol('x'), new Set([1]), new Uint8Array(1), new ArrayBuffer(1), 2n ** 70n, new Map([[1, 2]])]) {
     assert.throws(() => wasm.renderTree(treeOf(value)), { name: 'TypeError', message: /^invalid tree: / })
   }

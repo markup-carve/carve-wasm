@@ -13,6 +13,13 @@ mod prosemirror;
 mod session;
 #[cfg(feature = "source-patches")]
 mod source_patch;
+#[cfg(any(
+    feature = "ast-json",
+    feature = "includes",
+    feature = "other-renderers",
+    feature = "reports"
+))]
+mod tree_object;
 
 fn input_options(options: Option<JsValue>) -> Result<Value, JsValue> {
     match options {
@@ -108,148 +115,6 @@ fn engine_json(text: &str) -> serde_json::Result<Value> {
     let value = serde::Deserialize::deserialize(&mut reader)?;
     reader.end()?;
     Ok(value)
-}
-
-/// The JSON nesting a tree object may have. Keep it equal to the limit the
-/// engine's tree reader has on wasm.
-#[cfg(any(
-    feature = "ast-json",
-    feature = "includes",
-    feature = "other-renderers",
-    feature = "reports"
-))]
-const TREE_DEPTH: usize = 1250;
-
-/// Converts a tree object without recursion, reading each value once. An object
-/// nested past the limit or inside itself is refused as the engine refuses it.
-#[cfg(any(
-    feature = "ast-json",
-    feature = "includes",
-    feature = "other-renderers",
-    feature = "reports"
-))]
-fn tree_value(tree: JsValue) -> Result<Value, JsValue> {
-    let ancestors = js_sys::Set::new(&JsValue::UNDEFINED);
-    let mut open: Vec<OpenValue> = Vec::new();
-    let mut next = tree;
-    loop {
-        let mut done = match OpenValue::new(&next) {
-            Some(_) if open.len() == TREE_DEPTH || ancestors.has(&next) => {
-                return Err(too_deep());
-            }
-            Some(value) => {
-                ancestors.add(&next);
-                open.push(value);
-                None
-            }
-            None => Some(leaf_value(next)?),
-        };
-        next = loop {
-            let Some(parent) = open.last_mut() else {
-                return Ok(done.unwrap_or(Value::Null));
-            };
-            if let Some(value) = done.take() {
-                parent.put(value);
-            }
-            if let Some(member) = parent.members.next() {
-                break parent.enter(member)?;
-            }
-            ancestors.delete(&parent.source);
-            done = open.pop().map(|closed| closed.value);
-        };
-    }
-}
-
-#[cfg(any(
-    feature = "ast-json",
-    feature = "includes",
-    feature = "other-renderers",
-    feature = "reports"
-))]
-fn too_deep() -> JsValue {
-    error_from_response(&json!({
-        "name": "CarveTreeError",
-        "category": "ast-json-invalid",
-        "status": 2,
-        "message": "/: JSON nesting exceeds the reader bound",
-        "path": "",
-        "reason": "too-deep",
-    }))
-}
-
-#[cfg(any(
-    feature = "ast-json",
-    feature = "includes",
-    feature = "other-renderers",
-    feature = "reports"
-))]
-fn leaf_value<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
-    serde_wasm_bindgen::from_value(value)
-        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")).into())
-}
-
-/// An array or object whose members are being converted.
-#[cfg(any(
-    feature = "ast-json",
-    feature = "includes",
-    feature = "other-renderers",
-    feature = "reports"
-))]
-struct OpenValue {
-    source: JsValue,
-    members: js_sys::ArrayIntoIter,
-    key: String,
-    value: Value,
-}
-
-#[cfg(any(
-    feature = "ast-json",
-    feature = "includes",
-    feature = "other-renderers",
-    feature = "reports"
-))]
-impl OpenValue {
-    /// `None` for a value without members.
-    fn new(source: &JsValue) -> Option<Self> {
-        let (members, value) = if js_sys::Array::is_array(source) {
-            (js_sys::Array::from(source), json!([]))
-        } else if let Some(map) = source.dyn_ref::<js_sys::Map>() {
-            (js_sys::Array::from(&map.entries()), json!({}))
-        } else if !source.is_object()
-            || source.has_type::<js_sys::ArrayBuffer>()
-            || js_sys::Symbol::iterator().js_in(source)
-        {
-            return None;
-        } else {
-            (js_sys::Object::entries(source.unchecked_ref()), json!({}))
-        };
-        Some(Self {
-            source: source.clone(),
-            members: members.into_iter(),
-            key: String::new(),
-            value,
-        })
-    }
-
-    /// The value of a member; an object member is a pair with its key.
-    fn enter(&mut self, member: JsValue) -> Result<JsValue, JsValue> {
-        if self.value.is_array() {
-            return Ok(member);
-        }
-        let pair: js_sys::Array = member.unchecked_into();
-        self.key = leaf_value(pair.get(0))?;
-        Ok(pair.get(1))
-    }
-
-    fn put(&mut self, member: Value) {
-        match &mut self.value {
-            Value::Array(items) => items.push(member),
-            Value::Object(fields) => {
-                fields.insert(std::mem::take(&mut self.key), member);
-            }
-            _ => {}
-        }
-    }
 }
 
 fn respond(response: &str) -> Result<Value, JsValue> {
@@ -354,7 +219,7 @@ pub fn lint(source: &str, options: Option<JsValue>) -> Result<JsValue, JsValue> 
 #[cfg(feature = "ast-json")]
 #[wasm_bindgen(js_name = renderTree)]
 pub fn render_tree(tree: JsValue, options: Option<JsValue>) -> Result<String, JsValue> {
-    let tree = tree_value(tree)?;
+    let tree = tree_object::to_value(tree)?;
     text_field(
         run(json!({"call": "render", "tree": tree, "options": input_options(options)?}))?,
         "html",
@@ -364,7 +229,7 @@ pub fn render_tree(tree: JsValue, options: Option<JsValue>) -> Result<String, Js
 #[cfg(feature = "ast-json")]
 #[wasm_bindgen(js_name = encodeTree)]
 pub fn encode_tree(tree: JsValue) -> Result<String, JsValue> {
-    let tree = tree_value(tree)?;
+    let tree = tree_object::to_value(tree)?;
     text_field(run(json!({"call": "encodeTree", "tree": tree}))?, "json")
 }
 
@@ -380,14 +245,14 @@ pub fn decode_tree(tree_json: &str) -> Result<JsValue, JsValue> {
 #[cfg(feature = "ast-json")]
 #[wasm_bindgen(js_name = migrateTree)]
 pub fn migrate_tree(tree: JsValue) -> Result<JsValue, JsValue> {
-    let tree = tree_value(tree)?;
+    let tree = tree_object::to_value(tree)?;
     value_to_js(&run(json!({"call": "migrateTree", "tree": tree}))?)
 }
 
 #[cfg(feature = "includes")]
 #[wasm_bindgen(js_name = includeDependencies)]
 pub fn include_dependencies(tree: JsValue, file: Option<String>) -> Result<JsValue, JsValue> {
-    let tree = tree_value(tree)?;
+    let tree = tree_object::to_value(tree)?;
     field(
         run(json!({"call": "includeDependencies", "tree": tree, "file": file}))?,
         "dependencies",
@@ -448,7 +313,7 @@ export interface IncludeRegionError extends Error {
 #[cfg(feature = "other-renderers")]
 #[wasm_bindgen(js_name = write)]
 pub fn write(tree: JsValue, target: &str, options: Option<JsValue>) -> Result<String, JsValue> {
-    let tree = tree_value(tree)?;
+    let tree = tree_object::to_value(tree)?;
     let response = run(
         json!({"call": "write", "tree": tree, "target": target, "options": input_options(options)?}),
     );
@@ -470,7 +335,7 @@ pub fn write_with_diagnostics(
     target: &str,
     options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let tree = tree_value(tree)?;
+    let tree = tree_object::to_value(tree)?;
     match run(
         json!({"call": "writeWithDiagnostics", "tree": tree, "target": target, "options": input_options(options)?}),
     ) {
