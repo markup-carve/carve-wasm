@@ -214,7 +214,7 @@ test('toHtmlWithRenderers refuses an option with the error of render', () => {
   for (const options of [
     { unknown: true }, { alignTables: true }, { rawHtml: 'no' }, { headingShift: 9 }, { mode: 'x' },
     { allowLosses: ['nope'] }, { social: { mentionUrl: '/{x}' } }, { urlPolicy: { allow: 1 } }, { extensions: ['x'] },
-    { includes: {}, rawHtml: 42 }, { includes: { root: '.' } },
+    { rawHtml: 1, renderers: 42 }, { includes: {}, rawHtml: 42 }, { includes: { root: '.' } },
   ]) {
     const error = thrown(() => wasm.toHtmlWithRenderers('Hi', options))
     assert.deepEqual(error, thrown(() => wasm.render('Hi', options)))

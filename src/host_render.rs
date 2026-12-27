@@ -576,16 +576,19 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     let map = json
         .as_object()
         .ok_or_else(|| option_error("options", "options must be an object"))?;
-    let selection = select_renderers(&renderers)?;
+    let selection = select_renderers(&renderers);
 
     // The engine's own option reader checks the JSON options, so this call
     // refuses what `render` refuses, with the same error.
     let mut check = map.clone();
-    check.insert(
-        "renderers".into(),
-        Value::Object(selection.standard.clone()),
-    );
+    if let Ok(selection) = &selection {
+        check.insert(
+            "renderers".into(),
+            Value::Object(selection.standard.clone()),
+        );
+    }
     crate::run(serde_json::json!({"call": "render", "source": "", "options": check}))?;
+    let selection = selection?;
 
     let mut opts = read_options(map)?;
     opts.includes = includes;
