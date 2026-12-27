@@ -71,6 +71,18 @@ test('ParserSession applies an edit whole or not at all', () => {
   } finally { session.free() }
 })
 
+test('ParserSession applies an edit that nests the document deeply', () => {
+  const session = new wasm.ParserSession('x')
+  try {
+    const nested = '- '.repeat(200)
+    const next = JSON.parse(session.edit(JSON.stringify([{ range: [0, 0], replacement: nested }])))
+    assert.equal(next.source, nested + 'x')
+    assert.deepEqual(next.document, wasm.parse(next.source))
+    const back = JSON.parse(session.edit(JSON.stringify([{ range: [0, nested.length], replacement: '' }])))
+    assert.equal(back.source, 'x')
+  } finally { session.free() }
+})
+
 const MERMAID = '```mermaid\ngraph TD;\n```\n'
 function claim(tree) {
   tree.extensions = [{ name: 'ex.mermaid', version: '1', required: false, slots: [] }]
@@ -106,6 +118,23 @@ test('a failing renderer or transform keeps the fallback and reports it', () => 
   const transform = wasm.toHtmlWithRenderers('= Guide\n', { transforms: [boom] })
   assert.equal(transform.html, wasm.render('= Guide\n'))
   assert.deepEqual(transform.diagnostics.map(d => d.code), ['extension-transform-failed'])
+})
+
+test('host callbacks receive a deeply nested tree', () => {
+  for (const depth of [31, 90]) {
+    const source = '- '.repeat(depth) + 'x\n'
+    let calls = 0
+    const same = wasm.toHtmlWithRenderers(source, { transforms: [tree => { calls += 1; return tree }] })
+    assert.deepEqual(same, { html: wasm.render(source), diagnostics: [], suppressedDiagnostics: 0 })
+    assert.equal(calls, 1)
+    const wrap = tree => {
+      tree.extensions = [{ name: 'ex.wrap', version: '1', required: false, slots: [] }]
+      tree.children = [{ type: 'block_extension', name: 'ex.wrap', version: '1', children: [], fallback: tree.children }]
+      return tree
+    }
+    const wrapped = wasm.toHtmlWithRenderers(source, { transforms: [wrap], renderers: { 'ex.wrap': node => node.fallback[0].type } })
+    assert.deepEqual(wrapped, { html: 'list', diagnostics: [], suppressedDiagnostics: 0 })
+  }
 })
 
 test('toHtmlWithRenderers keeps render options and standard renderers', () => {
