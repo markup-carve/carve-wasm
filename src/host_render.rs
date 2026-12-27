@@ -581,7 +581,6 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     // The engine's own option reader checks the JSON options, so this call
     // refuses what `render` refuses, with the same error.
     let mut check = map.clone();
-    check.remove("includes");
     check.insert(
         "renderers".into(),
         Value::Object(selection.standard.clone()),
