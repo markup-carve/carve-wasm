@@ -60,6 +60,17 @@ test('ParserSession keeps its snapshot and survives a rejected edit', () => {
   } finally { session.free() }
 })
 
+test('ParserSession applies an edit whole or not at all', () => {
+  const session = new wasm.ParserSession('x')
+  try {
+    let source = 'x'
+    try {
+      source = JSON.parse(session.edit(JSON.stringify([{ range: [0, 0], replacement: '- '.repeat(31) }]))).source
+    } catch { /* the session must still hold the old source */ }
+    assert.equal(JSON.parse(session.snapshot()).source, source)
+  } finally { session.free() }
+})
+
 const MERMAID = '```mermaid\ngraph TD;\n```\n'
 function claim(tree) {
   tree.extensions = [{ name: 'ex.mermaid', version: '1', required: false, slots: [] }]

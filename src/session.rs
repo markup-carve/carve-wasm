@@ -120,7 +120,8 @@ impl ParserSession {
         let changes = text_changes(changes)?;
         let next = carve::api::incremental::reparse(&self.parse.snapshot, &changes)
             .map_err(|e| type_error(&e.to_string()))?;
+        let result = result_json(&next)?;
         self.parse = next;
-        self.snapshot()
+        Ok(result)
     }
 }
