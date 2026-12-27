@@ -149,10 +149,12 @@ test('toHtmlWithRenderers keeps render options and standard renderers', () => {
   }
 })
 
-test('toHtmlWithRenderers reads the options of render', () => {
+test('toHtmlWithRenderers reads every option render reads', () => {
   const source = '{#x}\n# Hi </#x>\n\n```js\na < b\n```\n\n```\nplain\n```\n\n[a](ftp:b)\n'
   for (const options of [
     { idPrefix: 'p-' }, { xrefDisplay: true }, { urlPolicy: {} }, { includes: null },
+    { codeBlockRenderer: null }, { codeBlockRenderer: { result: null } }, { codeBlockRenderer: { result: '<b>hi</b>' } },
+    { codeBlockRenderer: { syntax: 'js', result: '<i>{syntax}|{{default}}|{other}</i>' } },
   ]) {
     assert.equal(wasm.toHtmlWithRenderers(source, options).html, wasm.render(source, options), JSON.stringify(options))
   }
@@ -184,6 +186,7 @@ test('toHtmlWithRenderers enables each listed extension', () => {
   const tabs = '::: tabs\n::: tab {title=A}\nx\n:::\n:::\n'
   const options = { extensions: ['carve.tabs', 'carve.tab'], renderers: { 'carve.tabs': 'standard' } }
   assert.equal(wasm.toHtmlWithRenderers(tabs, options).html, wasm.render(tabs, options))
+  assert.throws(() => wasm.toHtmlWithRenderers('Hi', { renderers: { 'carve.term': () => '' } }), /C2-T-010/)
 })
 
 test('toHtmlWithRenderers refuses host code for a standard extension', () => {
@@ -203,24 +206,24 @@ test('toHtmlWithRenderers refuses host code for a standard extension', () => {
   assert.throws(() => wasm.toHtmlWithRenderers('Hi', { unknown: true }), error => error.name === 'CarveOptionError')
 })
 
-test('toHtmlWithRenderers errors carry the fields of a render error', () => {
+test('toHtmlWithRenderers refuses an option with the error of render', () => {
   const thrown = (run) => {
-    try { run() } catch (error) { return error }
+    try { run() } catch (error) { return { message: error.message, ...error } }
     assert.fail('the call did not throw')
   }
-  const row = (error) => ({ message: error.message, ...error })
-  const long = 'x'.repeat(200000)
-  for (const [source, options] of [['Hi', { extensions: ['x'] }], [long, { profile: 'comment' }]]) {
-    assert.deepEqual(row(thrown(() => wasm.toHtmlWithRenderers(source, options))), row(thrown(() => wasm.render(source, options))))
-  }
   for (const options of [
-    { unknown: true }, { alignTables: true }, { rawHtml: 'no' }, { headingShift: 9 }, { mode: 'x' }, { allowLosses: ['nope'] },
-    { urlPolicy: { allow: 1 } },
+    { unknown: true }, { alignTables: true }, { rawHtml: 'no' }, { headingShift: 9 }, { mode: 'x' },
+    { allowLosses: ['nope'] }, { social: { mentionUrl: '/{x}' } }, { urlPolicy: { allow: 1 } }, { extensions: ['x'] },
+    { rawHtml: 1, renderers: 42 }, { renderers: 42, sections: 1 }, { includes: {}, rawHtml: 42 }, { includes: { root: '.' } },
   ]) {
     const error = thrown(() => wasm.toHtmlWithRenderers('Hi', options))
-    assert.ok(error instanceof TypeError)
-    assert.deepEqual({ ...error }, { ...thrown(() => wasm.render('Hi', options)) })
+    assert.deepEqual(error, thrown(() => wasm.render('Hi', options)))
+    assert.equal(error.status, 2)
+    assert.equal(error.option, Object.keys(options)[0])
   }
+  const long = 'x'.repeat(200000)
+  const profile = { profile: 'comment' }
+  assert.deepEqual(thrown(() => wasm.toHtmlWithRenderers(long, profile)), thrown(() => wasm.render(long, profile)))
 })
 
 test('typed host renderers keep inline placement and extension versions', () => {
