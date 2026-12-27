@@ -191,6 +191,9 @@ test('C2-T-005 importDocument forwards its options', () => {
 
 test('C2-X-039 standard extensions are selected by name', () => {
   assert.ok(wasm.extensions().includes('carve.tabs'))
+  for (const name of ['carve.fencedRender.dot', 'carve.fencedRender.puml', 'carve.indexTerm', 'carve.tab', 'carve.term']) {
+    assert.ok(wasm.extensions().includes(name), name)
+  }
   for (const name of wasm.extensions()) wasm.render('Hi', { extensions: [name] })
   assert.ok(wasm.render('::: details\nBody\n:::\n', { extensions: ['carve.details'], renderers: { 'carve.details': 'standard' } }).includes('<details>'))
   assert.equal(wasm.render(':wiki[Page]', { extensions: ['carve.wiki'] }), '<p>Page</p>')

@@ -228,6 +228,23 @@ fn social_options(key: &str, item: &Value) -> Result<api::Social, JsValue> {
     Ok(options)
 }
 
+/// The JSON form `{ syntax?, result }` that `render` reads.
+fn code_block_renderer(item: &Value) -> Option<api::CodeBlockRenderer> {
+    let field = |name: &str| item.get(name).and_then(Value::as_str).map(str::to_string);
+    let (syntax, result) = (field("syntax"), field("result")?);
+    Some(api::CodeBlockRenderer::new(move |request| {
+        let own = request.node.syntax.as_deref();
+        if syntax.is_some() && syntax.as_deref() != own {
+            return None;
+        }
+        let parts: Vec<String> = result
+            .split("{default}")
+            .map(|part| part.replace("{syntax}", own.unwrap_or("")))
+            .collect();
+        Some(parts.join(request.default_html))
+    }))
+}
+
 fn apply_object_option(
     out: &mut api::RenderOptions,
     key: &str,
@@ -252,20 +269,16 @@ fn apply_object_option(
                 .collect::<Result<_, _>>()?
         }
         "urlPolicy" => {
-            let policy = item.as_object().filter(|p| p.len() <= 1).ok_or_else(|| {
-                option_error(key, "urlPolicy must have at most one of allow or deny")
-            })?;
-            out.url_policy = if let Some(deny) = policy.get("deny") {
+            out.url_policy = if let Some(deny) = item.get("deny") {
                 UrlPolicy::Deny(strings(key, deny)?)
-            } else if let Some(allow) = policy.get("allow") {
+            } else if let Some(allow) = item.get("allow") {
                 UrlPolicy::Allow(strings(key, allow)?)
-            } else if policy.is_empty() {
-                UrlPolicy::default()
             } else {
-                return Err(option_error(key, "urlPolicy must have allow or deny"));
+                UrlPolicy::default()
             };
         }
         "social" => out.social = Some(social_options(key, item)?),
+        "codeBlockRenderer" => out.code_block_renderer = code_block_renderer(item),
         "extensions" => {}
         "includes" if item.is_null() => {}
         "includes" => {
@@ -279,33 +292,18 @@ fn apply_object_option(
     Ok(true)
 }
 
-/// `error` with the path and reason `render` gives for the same option.
-fn as_render_refuses(key: &str, item: &Value, error: JsValue) -> JsValue {
-    let request = json!({"call": "render", "source": "", "options": {key: item}});
-    let answer = crate::engine_json(&api::json::call(&request.to_string())).unwrap_or_default();
-    if answer["error"]["option"] == *key {
-        crate::set_error_fields(&error, &answer["error"]);
-    }
-    error
-}
-
 /// The render options this call reads, from the JSON part of `options`.
 fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::RenderOptions, JsValue> {
     let mut out = api::RenderOptions::default();
     for (key, item) in map {
-        let read = apply_scalar_option(&mut out, key, item)
-            .and_then(|done| Ok(done || apply_object_option(&mut out, key, item)?));
-        match read {
-            Ok(true) => {}
-            Ok(false) => {
-                let error = option_error(
-                    key,
-                    format!("toHtmlWithRenderers does not read option {key}"),
-                );
-                crate::set_error_fields(&error, &json!({"reason": "unread-option"}));
-                return Err(as_render_refuses(key, item, error));
-            }
-            Err(error) => return Err(as_render_refuses(key, item, error)),
+        if !apply_scalar_option(&mut out, key, item)? && !apply_object_option(&mut out, key, item)?
+        {
+            let error = option_error(
+                key,
+                format!("toHtmlWithRenderers does not read option {key}"),
+            );
+            crate::set_error_fields(&error, &json!({"reason": "unread-option"}));
+            return Err(error);
         }
     }
     Ok(out)
@@ -578,19 +576,20 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     let map = json
         .as_object()
         .ok_or_else(|| option_error("options", "options must be an object"))?;
-    let mut opts = read_options(map)?;
-    opts.includes = includes;
-
     let selection = select_renderers(&renderers)?;
 
-    // The engine's own option reader checks the extension names and the
-    // standard selections, so this call refuses what `render` refuses.
-    let check = serde_json::json!({
-        "call": "render",
-        "source": "",
-        "options": {"extensions": map.get("extensions").cloned().unwrap_or(Value::Array(Vec::new())), "renderers": selection.standard.clone()},
-    });
-    crate::run(check)?;
+    // The engine's own option reader checks the JSON options, so this call
+    // refuses what `render` refuses, with the same error.
+    let mut check = map.clone();
+    check.remove("includes");
+    check.insert(
+        "renderers".into(),
+        Value::Object(selection.standard.clone()),
+    );
+    crate::run(serde_json::json!({"call": "render", "source": "", "options": check}))?;
+
+    let mut opts = read_options(map)?;
+    opts.includes = includes;
 
     let mut host = api::Carve::new();
     enable_extensions(&mut host, map.get("extensions"), &selection)?;
