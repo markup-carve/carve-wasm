@@ -445,15 +445,9 @@ fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
 
 /// The glyph options of a `carve.smartQuotes` selection (C2-X-075).
 fn smart_quotes(selection: &Value) -> Option<api::extensions::SmartQuotesOptions> {
-    let standard = selection.get("standard")?.as_object()?;
-    let glyph = |name: &str| standard.get(name)?.as_str().map(str::to_string);
-    let mut options = api::extensions::SmartQuotesOptions::default();
-    options.locale = glyph("locale");
-    options.open_double_quote = glyph("openDoubleQuote");
-    options.close_double_quote = glyph("closeDoubleQuote");
-    options.open_single_quote = glyph("openSingleQuote");
-    options.close_single_quote = glyph("closeSingleQuote");
-    Some(options)
+    Some(crate::export::smart_quotes(
+        selection.get("standard")?.as_object()?,
+    ))
 }
 
 fn enable_extensions(

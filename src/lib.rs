@@ -3,6 +3,8 @@
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+#[cfg(feature = "other-renderers")]
+mod export;
 #[cfg(feature = "includes")]
 mod host_includes;
 #[cfg(all(feature = "reports", feature = "includes", feature = "other-renderers"))]
@@ -67,6 +69,14 @@ fn error_fields(error: &carve::api::Error) -> Value {
         }
         Error::Render { diagnostics, .. } | Error::Write { diagnostics, .. } => {
             fields["diagnostics"] = json!(diagnostics);
+        }
+        Error::Export {
+            diagnostics,
+            suppressed_diagnostics,
+            ..
+        } => {
+            fields["diagnostics"] = json!(diagnostics);
+            fields["suppressedDiagnostics"] = json!(suppressed_diagnostics);
         }
         _ => {}
     }
@@ -382,16 +392,11 @@ pub fn to_html_with_options(source: &str, options: Option<JsValue>) -> Result<St
 
 #[cfg(feature = "other-renderers")]
 fn target_source(source: &str, target: &str, options: Option<JsValue>) -> Result<String, JsValue> {
-    let tree = source_call("parse", source, None)?;
-    let response = run(
-        json!({"call": "write", "tree": tree["tree"], "target": target, "options": input_options(options)?}),
-    );
-    match response {
-        Ok(value) => text_field(value, "output"),
+    match export::write(source, target, &input_options(options)?) {
         Err(error) if unavailable(&error) => {
             Err(js_sys::Error::new(&format!("{target} writer not available yet")).into())
         }
-        Err(error) => Err(error),
+        written => written,
     }
 }
 

@@ -64,6 +64,28 @@ test('a tree as deep as the engine allows crosses the binding', () => {
     assert.deepEqual(wasm.importDocument(wasm.render(source), 'html').tree.type, 'document')
   }
 })
+test('the source exports read each option as write reads it', () => {
+  const quotes = 'carve.smartQuotes'
+  const source = '# A "b" \'c\'...\n\n@ada #tag [d](https://example.com) ![e](f.png)\n\n::: note\ng\n:::\n'
+  const outcome = (call) => {
+    try { return call() } catch (error) { return { ...error, name: error.name, message: error.message, kind: error.constructor.name } }
+  }
+  const outcomes = new Set()
+  for (const options of [
+    undefined, null, {}, { smartTypography: false }, { profile: 'comment' }, { headingShift: 2 }, { headingShift: 0 }, { headingShift: 9 },
+    { roundtrip: true }, { strictLosses: true }, { maxLosses: 1 }, { urlPolicy: { deny: ['https'] } }, { urlPolicy: { allow: ['mailto'] } },
+    { social: { mentionUrl: 'https://example.com/{name}' } }, { social: { mentionUrl: '/{x}' } }, { extensions: [quotes] },
+    { extensions: [quotes], renderers: { [quotes]: 'standard' } }, { extensions: [quotes], renderers: { [quotes]: { standard: { locale: 'de' } } } },
+    { renderers: { [quotes]: 'standard' } }, { extensions: ['nope'] }, { rawHtml: true }, { unknown: 1 }, 'text',
+  ]) {
+    for (const [name, target] of [['toMarkdownWithOptions', 'markdown'], ['toPlainTextWithOptions', 'plain'], ['toAnsiWithOptions', 'ansi']]) {
+      const expected = outcome(() => wasm.write(wasm.parse(source), target, options))
+      assert.deepEqual(outcome(() => wasm[name](source, options)), expected, `${name} ${JSON.stringify(options)}`)
+      outcomes.add(JSON.stringify(expected))
+    }
+  }
+  assert.ok(outcomes.size > 20)
+})
 test('C2-A-012 encodeEnvelope and validateTree pass through the JSON boundary', () => {
   const tree = wasm.parse('Hello')
   const validated = JSON.parse(wasm.call(JSON.stringify({ call: 'validateTree', tree })))
