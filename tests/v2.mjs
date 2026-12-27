@@ -123,6 +123,49 @@ test('unknown writer options fail clearly', () => {
   assert.throws(() => wasm.format('Hello', { nope: true }), /unknown option/)
 })
 
+// C2-T-080: a thrown error carries the fields of the engine's error row.
+test('convenience calls throw the fields of the JSON error', () => {
+  const thrown = (run) => {
+    try { run() } catch (error) { return error }
+    assert.fail('the call did not throw')
+  }
+  const long = 'x'.repeat(200000)
+  for (const [request, run] of [
+    [{ call: 'render', source: 'x', options: { foo: true } }, () => wasm.render('x', { foo: true })],
+    [{ call: 'render', source: 'x', options: { social: { mentionUrl: '/{x}' } } }, () => wasm.render('x', { social: { mentionUrl: '/{x}' } })],
+    [{ call: 'render', source: long, options: { profile: 'comment' } }, () => wasm.render(long, { profile: 'comment' })],
+    [{ call: 'render', source: '[x](javascript:a)', options: { strictLosses: true } }, () => wasm.render('[x](javascript:a)', { strictLosses: true })],
+    [{ call: 'decodeTree', json: '{}' }, () => wasm.decodeTree('{}')],
+    [{ call: 'importDocument', source: '<p>x</p>', from: 'html', options: { maxNodes: 0 } }, () => wasm.importDocument('<p>x</p>', 'html', { maxNodes: 0 })],
+  ]) {
+    const { message, ...fields } = JSON.parse(wasm.call(JSON.stringify(request))).error
+    const error = thrown(run)
+    assert.ok(error instanceof Error)
+    assert.equal(error.message, message)
+    assert.deepEqual({ ...error }, fields)
+  }
+  assert.equal(thrown(() => wasm.render('x', { foo: true })).reason, 'unknown-option')
+  assert.equal(thrown(() => wasm.decodeTree('{}')).path, '/type')
+})
+test('an option the binding refuses itself throws CarveOptionError', () => {
+  for (const [option, run] of [
+    ['options', () => wasm.render('x', 3)],
+    ['includes', () => wasm.render('x', { includes: { resolver, nope: 1 } })],
+    ['includes', () => wasm.render('x', { includes: { resolver, depth: -1 } })],
+    ['options', () => wasm.toHtmlWithRenderers('x', 3)],
+    ['transforms', () => wasm.toHtmlWithRenderers('x', { transforms: ['x'] })],
+    ['renderers', () => wasm.toHtmlWithRenderers('x', { renderers: { 'ex.a': 1 } })],
+  ]) {
+    assert.throws(run, (error) => {
+      assert.ok(error instanceof TypeError)
+      assert.deepEqual({ ...error }, {
+        name: 'CarveOptionError', category: 'usage', status: 2, option, path: `/${option}`, reason: 'invalid-value',
+      })
+      return true
+    })
+  }
+})
+
 // C2-W-035: the canonical writer writes a heading with `=`.
 test('C2-W-001 source writer and format', () => {
   assert.equal(wasm.toCarve('# Hi'), '= Hi\n')

@@ -20,9 +20,9 @@ fn input_options(options: Option<JsValue>) -> Result<Value, JsValue> {
         Some(value) if value.is_null() || value.is_undefined() => Ok(json!({})),
         Some(value) => {
             let parsed: Value = serde_wasm_bindgen::from_value(value)
-                .map_err(|e| js_sys::TypeError::new(&format!("invalid options: {e}")))?;
+                .map_err(|e| option_error("options", &format!("invalid options: {e}")))?;
             if !parsed.is_object() {
-                return Err(js_sys::TypeError::new("options must be an object").into());
+                return Err(option_error("options", "options must be an object"));
             }
             Ok(parsed)
         }
@@ -35,13 +35,52 @@ fn error_from_response(error: &Value) -> JsValue {
         .and_then(Value::as_str)
         .unwrap_or("Carve call failed");
     let exception = js_sys::Error::new(message);
-    for name in ["name", "category", "status"] {
-        if let Some(value) = error.get(name) {
-            let key = JsValue::from_str(name);
-            let field = serde_wasm_bindgen::to_value(value).unwrap_or(JsValue::UNDEFINED);
-            let _ = js_sys::Reflect::set(&exception, &key, &field);
+    set_error_fields(&exception, error);
+    exception.into()
+}
+
+/// The error row of C2-T-080 on a JS exception: every field but the message.
+fn set_error_fields(exception: &JsValue, error: &Value) {
+    for (name, value) in error.as_object().into_iter().flatten() {
+        if name != "message" && !value.is_null() {
+            let field = value_to_js(value).unwrap_or(JsValue::UNDEFINED);
+            let _ = js_sys::Reflect::set(exception, &name.as_str().into(), &field);
         }
     }
+}
+
+fn error_fields(error: &carve::api::Error) -> Value {
+    use carve::api::Error;
+    let mut fields = json!({
+        "name": error.spec_name(),
+        "category": error.category().as_str(),
+        "status": error.category().status(),
+        "message": error.to_string(),
+        "path": error.path(),
+        "reason": error.reason(),
+    });
+    match error {
+        Error::Option { option, .. } => fields["option"] = json!(option),
+        Error::Input { profile, limit, .. } => {
+            fields["profile"] = json!(profile.as_str());
+            fields["limit"] = json!(limit);
+        }
+        Error::Render { diagnostics, .. } | Error::Write { diagnostics, .. } => {
+            fields["diagnostics"] = json!(diagnostics);
+        }
+        _ => {}
+    }
+    fields
+}
+
+/// A `TypeError` with the fields of `CarveOptionError`, for an option value the
+/// binding refuses before the engine sees it.
+fn option_error(option: &str, message: &str) -> JsValue {
+    let exception = js_sys::TypeError::new(message);
+    set_error_fields(
+        &exception,
+        &error_fields(&carve::api::Error::option(option, message)),
+    );
     exception.into()
 }
 
@@ -113,13 +152,6 @@ fn field(value: Value, name: &str) -> Result<JsValue, JsValue> {
     value_to_js(value.get(name).unwrap_or(&Value::Null))
 }
 
-#[cfg(any(
-    feature = "ast-json",
-    feature = "reports",
-    feature = "html-import",
-    feature = "includes",
-    feature = "lint"
-))]
 fn value_to_js(value: &Value) -> Result<JsValue, JsValue> {
     js_sys::JSON::parse(&value.to_string())
 }

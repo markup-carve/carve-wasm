@@ -45,10 +45,10 @@ pub fn split(options: JsValue) -> Result<(JsValue, Option<Includes>), JsValue> {
                 "depth" => includes.depth = limit(&item)?,
                 "bytes" => includes.bytes = limit(&item)?,
                 _ => {
-                    return Err(js_sys::TypeError::new(&format!(
-                        "invalid options: includes has an unknown or invalid field {key}"
+                    return Err(crate::option_error(
+                        "includes",
+                        &format!("invalid options: includes has an unknown or invalid field {key}"),
                     ))
-                    .into())
                 }
             }
         }
@@ -65,7 +65,10 @@ fn limit(value: &JsValue) -> Result<usize, JsValue> {
         .filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n <= u32::MAX.into())
         .map(|n| n as usize)
         .ok_or_else(|| {
-            js_sys::TypeError::new("invalid options: an includes limit is not a count").into()
+            crate::option_error(
+                "includes",
+                "invalid options: an includes limit is not a count",
+            )
         })
 }
 

@@ -130,29 +130,26 @@ impl DocumentTransform for HostFunction {
     }
 }
 
-fn option_error(message: impl AsRef<str>) -> JsValue {
-    let error = js_sys::TypeError::new(&format!("invalid options: {}", message.as_ref()));
-    let _ = Reflect::set(&error, &"name".into(), &"CarveOptionError".into());
-    let _ = Reflect::set(&error, &"category".into(), &"usage".into());
-    error.into()
+fn option_error(option: &str, message: impl AsRef<str>) -> JsValue {
+    crate::option_error(option, &format!("invalid options: {}", message.as_ref()))
 }
 
 fn text<'a>(key: &str, value: &'a Value) -> Result<&'a str, JsValue> {
     value
         .as_str()
-        .ok_or_else(|| option_error(format!("{key} must be text")))
+        .ok_or_else(|| option_error(key, format!("{key} must be text")))
 }
 
 fn flag(key: &str, value: &Value) -> Result<bool, JsValue> {
     value
         .as_bool()
-        .ok_or_else(|| option_error(format!("{key} must be a boolean")))
+        .ok_or_else(|| option_error(key, format!("{key} must be a boolean")))
 }
 
 fn strings(key: &str, value: &Value) -> Result<Vec<String>, JsValue> {
     value
         .as_array()
-        .ok_or_else(|| option_error(format!("{key} must be a list")))?
+        .ok_or_else(|| option_error(key, format!("{key} must be a list")))?
         .iter()
         .map(|item| text(key, item).map(str::to_string))
         .collect()
@@ -161,7 +158,7 @@ fn strings(key: &str, value: &Value) -> Result<Vec<String>, JsValue> {
 fn string_map(key: &str, value: &Value) -> Result<BTreeMap<String, String>, JsValue> {
     value
         .as_object()
-        .ok_or_else(|| option_error(format!("{key} must be an object")))?
+        .ok_or_else(|| option_error(key, format!("{key} must be an object")))?
         .iter()
         .map(|(name, item)| Ok((name.clone(), text(key, item)?.to_string())))
         .collect()
@@ -171,7 +168,7 @@ fn count(key: &str, value: &Value, max: u64) -> Result<u64, JsValue> {
     value
         .as_u64()
         .filter(|n| *n <= max)
-        .ok_or_else(|| option_error(format!("{key} must be a count from 0 to {max}")))
+        .ok_or_else(|| option_error(key, format!("{key} must be a count from 0 to {max}")))
 }
 
 fn apply_scalar_option(
@@ -184,23 +181,23 @@ fn apply_scalar_option(
             out.mode = match text(key, item)? {
                 "interactive" => Mode::Interactive,
                 "static" => Mode::Static,
-                _ => return Err(option_error("mode must be interactive or static")),
+                _ => return Err(option_error(key, "mode must be interactive or static")),
             }
         }
         "headingIds" => {
             out.heading_ids = text(key, item)?
                 .parse::<HeadingIds>()
-                .map_err(|_| option_error("invalid headingIds"))?
+                .map_err(|_| option_error(key, "invalid headingIds"))?
         }
         "profile" => {
             out.profile = text(key, item)?
                 .parse::<Profile>()
-                .map_err(|_| option_error("invalid profile"))?
+                .map_err(|_| option_error(key, "invalid profile"))?
         }
         "softBreak" => {
             out.soft_break = text(key, item)?
                 .parse::<SoftBreak>()
-                .map_err(|_| option_error("invalid softBreak"))?
+                .map_err(|_| option_error(key, "invalid softBreak"))?
         }
         "sections" => out.sections = flag(key, item)?,
         "rawHtml" => out.raw_html = flag(key, item)?,
@@ -221,7 +218,7 @@ fn social_options(key: &str, item: &Value) -> Result<api::Social, JsValue> {
         .keys()
         .find(|name| !matches!(name.as_str(), "mentionUrl" | "tagUrl"))
     {
-        return Err(option_error(format!("unknown social field {name}")));
+        return Err(option_error(key, format!("unknown social field {name}")));
     }
     let mut options = api::Social::default();
     options.mention_url = social.get("mentionUrl").cloned();
@@ -240,7 +237,7 @@ fn apply_object_option(
             for (name, value) in string_map(key, item)? {
                 out.labels
                     .set(&name, value)
-                    .map_err(|e| option_error(e.to_string()))?;
+                    .map_err(|e| option_error(key, e.to_string()))?;
             }
         }
         "allowLosses" => {
@@ -248,27 +245,27 @@ fn apply_object_option(
                 .iter()
                 .map(|name| {
                     api::DiagnosticCode::from_catalog(name)
-                        .ok_or_else(|| option_error(format!("unknown loss code {name}")))
+                        .ok_or_else(|| option_error(key, format!("unknown loss code {name}")))
                 })
                 .collect::<Result<_, _>>()?
         }
         "urlPolicy" => {
-            let policy = item
-                .as_object()
-                .filter(|p| p.len() == 1)
-                .ok_or_else(|| option_error("urlPolicy must have exactly one of allow or deny"))?;
+            let policy = item.as_object().filter(|p| p.len() == 1).ok_or_else(|| {
+                option_error(key, "urlPolicy must have exactly one of allow or deny")
+            })?;
             out.url_policy = if let Some(deny) = policy.get("deny") {
                 UrlPolicy::Deny(strings(key, deny)?)
             } else if let Some(allow) = policy.get("allow") {
                 UrlPolicy::Allow(strings(key, allow)?)
             } else {
-                return Err(option_error("urlPolicy must have allow or deny"));
+                return Err(option_error(key, "urlPolicy must have allow or deny"));
             };
         }
         "social" => out.social = Some(social_options(key, item)?),
         "extensions" => {}
         "includes" => {
             return Err(option_error(
+                key,
                 "includes takes a resolver function, or an object with resolver",
             ))
         }
@@ -283,9 +280,10 @@ fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::RenderOptio
     for (key, item) in map {
         if !apply_scalar_option(&mut out, key, item)? && !apply_object_option(&mut out, key, item)?
         {
-            return Err(option_error(format!(
-                "toHtmlWithRenderers does not read option {key}"
-            )));
+            return Err(option_error(
+                key,
+                format!("toHtmlWithRenderers does not read option {key}"),
+            ));
         }
     }
     Ok(out)
@@ -337,27 +335,37 @@ fn host_renderers(
             let channel = match key.as_str() {
                 "version" => {
                     version = item.as_string().ok_or_else(|| {
-                        option_error(format!("renderers: {name}: version must be text"))
+                        option_error(
+                            "renderers",
+                            format!("renderers: {name}: version must be text"),
+                        )
                     })?;
                     continue;
                 }
                 "interactive" => Channel::Interactive,
                 "static" => Channel::BuildTime,
                 _ => {
-                    return Err(option_error(format!(
-                        "renderers: {name}: a channel is interactive or static"
-                    )))
+                    return Err(option_error(
+                        "renderers",
+                        format!("renderers: {name}: a channel is interactive or static"),
+                    ))
                 }
             };
             let callback = function(&item).ok_or_else(|| {
-                option_error(format!("renderers: {name}: {key} must be a function"))
+                option_error(
+                    "renderers",
+                    format!("renderers: {name}: {key} must be a function"),
+                )
             })?;
             renderers.push((channel, callback));
         }
     } else {
-        return Err(option_error(format!(
-            "renderers: {name} must be \"standard\", a function, or {{ interactive, static }}"
-        )));
+        return Err(option_error(
+            "renderers",
+            format!(
+                "renderers: {name} must be \"standard\", a function, or {{ interactive, static }}"
+            ),
+        ));
     }
     let mut extension =
         Extension::new(ExtensionDeclaration::new(name, version)).with_trusted_raw(true);
@@ -394,11 +402,11 @@ fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
             if let Some(aria) = standard_selection(&value)? {
                 selection.standard.insert(
                     name.clone(),
-                    from_js(&value).map_err(|e| option_error(js_message(&e)))?,
+                    from_js(&value).map_err(|e| option_error("renderers", js_message(&e)))?,
                 );
                 selection.selected.insert(name, aria);
             } else if crate::STANDARD_EXTENSIONS.contains(&name.as_str()) {
-                return Err(option_error(format!(
+                return Err(option_error("renderers", format!(
                     "renderers: {name}: a standard extension takes \"standard\"; host renderers render host extensions (C2-T-010)"
                 )));
             } else {
@@ -410,7 +418,7 @@ fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
             }
         }
     } else if !renderers.is_undefined() && !renderers.is_null() {
-        return Err(option_error("renderers must be an object"));
+        return Err(option_error("renderers", "renderers must be an object"));
     }
     Ok(selection)
 }
@@ -429,11 +437,11 @@ fn enable_extensions(
                         options.mode = api::extensions::CodeGroupMode::Aria;
                         options
                     }))
-                    .map_err(|e| option_error(e.to_string()))?,
+                    .map_err(|e| option_error("extensions", e.to_string()))?,
                 aria => {
                     let extension = name
                         .parse::<api::StandardExtension>()
-                        .map_err(|e| option_error(e.to_string()))?;
+                        .map_err(|e| option_error("extensions", e.to_string()))?;
                     let mut standard_options =
                         api::StandardOptions::new().with_renderer(aria.is_some());
                     if aria == Some(&true) && name == "carve.tabs" {
@@ -441,7 +449,7 @@ fn enable_extensions(
                             standard_options.with_tabs_mode(api::extensions::TabsMode::Aria);
                     }
                     host.enable_standard(extension, standard_options)
-                        .map_err(|e| option_error(e.to_string()))?;
+                        .map_err(|e| option_error("extensions", e.to_string()))?;
                 }
             }
         }
@@ -459,10 +467,10 @@ fn register_transforms(
     }
     let list = transforms
         .dyn_ref::<js_sys::Array>()
-        .ok_or_else(|| option_error("transforms must be a list of functions"))?;
+        .ok_or_else(|| option_error("transforms", "transforms must be a list of functions"))?;
     for (index, item) in list.iter().enumerate() {
         let callback = function(&item)
-            .ok_or_else(|| option_error("transforms must be a list of functions"))?;
+            .ok_or_else(|| option_error("transforms", "transforms must be a list of functions"))?;
         let extension = Extension::new(ExtensionDeclaration::new(
             format!("host.transform.{index}"),
             "1",
@@ -472,25 +480,9 @@ fn register_transforms(
             declarations: Arc::clone(declarations),
         });
         host.register_extension(extension)
-            .map_err(|e| option_error(e.to_string()))?;
+            .map_err(|e| option_error("transforms", e.to_string()))?;
     }
     Ok(())
-}
-
-fn engine_error(error: api::Error) -> JsValue {
-    let exception = js_sys::Error::new(&error.to_string());
-    let _ = Reflect::set(&exception, &"name".into(), &error.spec_name().into());
-    let _ = Reflect::set(
-        &exception,
-        &"category".into(),
-        &error.category().as_str().into(),
-    );
-    let _ = Reflect::set(
-        &exception,
-        &"status".into(),
-        &error.category().status().into(),
-    );
-    exception.into()
 }
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -519,7 +511,7 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     let options = match options {
         Some(value) if value.is_object() => value,
         Some(value) if !(value.is_null() || value.is_undefined()) => {
-            return Err(option_error("options must be an object"))
+            return Err(option_error("options", "options must be an object"))
         }
         _ => Object::new().into(),
     };
@@ -527,36 +519,34 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     let options = Object::assign(&Object::new(), options.unchecked_ref::<Object>());
     let renderers = take(&options, "renderers")?;
     let transforms = take(&options, "transforms")?;
-    let json: Value =
-        serde_wasm_bindgen::from_value(options.into()).map_err(|e| option_error(e.to_string()))?;
+    let json: Value = serde_wasm_bindgen::from_value(options.into())
+        .map_err(|e| option_error("options", e.to_string()))?;
     let map = json
         .as_object()
-        .ok_or_else(|| option_error("options must be an object"))?;
-    let mut opts = read_options(map)?;
-    opts.includes = includes;
-
+        .ok_or_else(|| option_error("options", "options must be an object"))?;
     let selection = select_renderers(&renderers)?;
 
-    // The engine's own option reader checks the extension names and the
-    // standard selections, so this call refuses what `render` refuses.
-    let check = serde_json::json!({
-        "call": "render",
-        "source": "",
-        "options": {"extensions": map.get("extensions").cloned().unwrap_or(Value::Array(Vec::new())), "renderers": selection.standard},
-    });
-    crate::run(check)?;
+    // The engine's own option reader checks the JSON options, so this call
+    // refuses what `render` refuses, with the same error.
+    let mut check = map.clone();
+    check.remove("includes");
+    check.insert("renderers".into(), Value::Object(selection.standard));
+    crate::run(serde_json::json!({"call": "render", "source": "", "options": check}))?;
+
+    let mut opts = read_options(map)?;
+    opts.includes = includes;
 
     let mut host = api::Carve::new();
     enable_extensions(&mut host, map.get("extensions"), &selection.selected)?;
     for extension in selection.host_extensions {
         host.register_extension(extension)
-            .map_err(|e| option_error(e.to_string()))?;
+            .map_err(|e| option_error("renderers", e.to_string()))?;
     }
     register_transforms(&mut host, &transforms, &selection.declarations)?;
 
     let rendered = host
         .render_with_diagnostics(source, &opts)
-        .map_err(engine_error)?;
+        .map_err(|e| crate::error_from_response(&crate::error_fields(&e)))?;
     let result = serde_json::json!({
         "html": rendered.html,
         "diagnostics": rendered.diagnostics,

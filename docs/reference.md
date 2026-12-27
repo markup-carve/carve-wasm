@@ -1,6 +1,6 @@
 # Carve 0.2 WASM API
 
-The binding uses the Rust engine's JSON boundary. Calls use 0.2 names, options and error records. A thrown convenience-call error carries `name`, `category`, `status`, and `message`; `call` returns the equivalent JSON response instead.
+The binding uses the Rust engine's JSON boundary. Calls use 0.2 names, options and error records. A thrown convenience-call error carries `name`, `category`, `status` and `message`, and the fields the engine gives for that error, such as `option`, `path` and `reason` on a `CarveOptionError`, `path` and `reason` on a `CarveTreeError`, or `diagnostics` on a `CarveRenderError`; `call` returns the equivalent JSON response instead.
 
 | Call | Return |
 | --- | --- |

@@ -8,25 +8,17 @@ use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 fn error(e: &api::Error) -> JsValue {
-    let exception = js_sys::Error::new(&e.to_string());
-    exception.set_name(if matches!(e, api::Error::ProseMirror { .. }) {
-        "ProseMirrorError"
-    } else {
-        e.spec_name()
-    });
-    let _ = js_sys::Reflect::set(
-        &exception,
-        &"category".into(),
-        &e.category().as_str().into(),
-    );
-    let _ = js_sys::Reflect::set(&exception, &"status".into(), &e.category().status().into());
-    exception.into()
+    let mut fields = crate::error_fields(e);
+    if matches!(e, api::Error::ProseMirror { .. }) {
+        fields["name"] = json!("ProseMirrorError");
+    }
+    crate::error_from_response(&fields)
 }
 
 fn read_options(value: Option<JsValue>) -> Result<ProseMirrorOptions, JsValue> {
     let value: Value = match value {
         Some(v) if !v.is_null() && !v.is_undefined() => serde_wasm_bindgen::from_value(v)
-            .map_err(|e| js_sys::TypeError::new(&format!("invalid options: {e}")))?,
+            .map_err(|e| crate::option_error("options", &format!("invalid options: {e}")))?,
         _ => Value::Null,
     };
     ProseMirrorOptions::from_json(&value).map_err(|e| error(&e))

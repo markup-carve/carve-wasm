@@ -166,6 +166,25 @@ test('toHtmlWithRenderers refuses host code for a standard extension', () => {
   assert.throws(() => wasm.toHtmlWithRenderers('Hi', { unknown: true }), error => error.name === 'CarveOptionError')
 })
 
+test('toHtmlWithRenderers refuses an option with the error of render', () => {
+  const thrown = (run) => {
+    try { run() } catch (error) { return { message: error.message, ...error } }
+    assert.fail('the call did not throw')
+  }
+  for (const options of [
+    { unknown: true }, { alignTables: true }, { rawHtml: 'no' }, { headingShift: 9 }, { mode: 'x' },
+    { allowLosses: ['nope'] }, { social: { mentionUrl: '/{x}' } }, { urlPolicy: { allow: 1 } }, { extensions: ['x'] },
+  ]) {
+    const error = thrown(() => wasm.toHtmlWithRenderers('Hi', options))
+    assert.deepEqual(error, thrown(() => wasm.render('Hi', options)))
+    assert.equal(error.status, 2)
+    assert.equal(error.option, Object.keys(options)[0])
+  }
+  const long = 'x'.repeat(200000)
+  const profile = { profile: 'comment' }
+  assert.deepEqual(thrown(() => wasm.toHtmlWithRenderers(long, profile)), thrown(() => wasm.render(long, profile)))
+})
+
 test('typed host renderers keep inline placement and extension versions', () => {
   const versioned = tree => {
     const claimed = claim(tree)
