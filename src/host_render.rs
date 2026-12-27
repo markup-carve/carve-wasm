@@ -565,8 +565,7 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     let options = Object::assign(&Object::new(), options.unchecked_ref::<Object>());
     let renderers = take(&options, "renderers")?;
     let transforms = take(&options, "transforms")?;
-    let json: Value = serde_wasm_bindgen::from_value(options.into())
-        .map_err(|e| option_error("options", e.to_string()))?;
+    let json = crate::js_object::options(options.into())?;
     let map = json
         .as_object()
         .ok_or_else(|| option_error("options", "options must be an object"))?;

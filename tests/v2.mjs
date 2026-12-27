@@ -64,6 +64,98 @@ test('a tree as deep as the engine allows crosses the binding', () => {
     assert.deepEqual(wasm.importDocument(wasm.render(source), 'html').tree.type, 'document')
   }
 })
+const treeCalls = {
+  renderTree: wasm.renderTree,
+  encodeTree: wasm.encodeTree,
+  migrateTree: wasm.migrateTree,
+  includeDependencies: wasm.includeDependencies,
+  write: (tree) => wasm.write(tree, 'markdown'),
+  writeWithDiagnostics: (tree) => wasm.writeWithDiagnostics(tree, 'markdown'),
+}
+const treeOf = (child) => ({ type: 'document', astVersion: '3.0', srcByteLength: 0, children: [child] })
+// The tree has 2 + 2 * quotes levels of JSON: an object and its `children`.
+const quoted = (quotes) => {
+  let node = { type: 'block_quote', children: [] }
+  for (let i = 1; i < quotes; i++) node = { type: 'block_quote', children: [node] }
+  return treeOf(node)
+}
+const cyclic = treeOf({ type: 'block_quote', children: [] })
+cyclic.children[0].children.push(cyclic)
+const cyclicMap = new Map([['type', 'document']])
+cyclicMap.set('children', [cyclicMap])
+for (const [name, call] of Object.entries(treeCalls)) {
+  test(`${name} takes trees of up to 1000 JSON levels`, () => {
+    call(quoted(200))
+    assert.throws(() => call(quoted(499)), { name: 'CarveTreeError', reason: 'too-deep', message: /tree nesting exceeds 200 levels/ })
+    for (const tree of [quoted(500), quoted(20000), cyclic, cyclicMap]) {
+      assert.throws(() => call(tree), {
+        name: 'CarveTreeError', category: 'ast-json-invalid', status: 2, path: '', reason: 'too-deep',
+        message: '/: JSON nesting exceeds the reader bound',
+      })
+    }
+  })
+}
+test('a tree object is read once and may share its parts', () => {
+  const text = { type: 'text', value: 'a' }
+  const paragraph = { type: 'paragraph', children: [text, text] }
+  assert.equal(wasm.renderTree({ ...treeOf(paragraph), children: [paragraph, paragraph] }), '<p>aa</p>\n<p>aa</p>')
+  let reads = 0
+  const once = { type: 'paragraph', get children() { return reads++ ? [] : [text] } }
+  assert.equal(wasm.renderTree(treeOf(once)), '<p>a</p>')
+  assert.equal(reads, 1)
+
+  const past = quoted(500)
+  let node = past
+  while (node.children.length) node = node.children[0]
+  Object.defineProperty(node, 'unread', { enumerable: true, get() { throw new Error('read') } })
+  assert.throws(() => wasm.renderTree(past), { name: 'CarveTreeError', reason: 'too-deep' })
+  const self = { type: 'block_quote', get children() { if (this.seen) throw new Error('read twice'); this.seen = true; return [self] } }
+  assert.throws(() => wasm.renderTree(treeOf(self)), { name: 'CarveTreeError', reason: 'too-deep' })
+})
+test('a tree object with other JavaScript values', () => {
+  const map = new Map(Object.entries({ ...treeOf(null), children: [new Map([['type', 'thematic_break']])] }))
+  assert.equal(wasm.renderTree(map), '<hr>')
+  map.entries = undefined
+  assert.equal(wasm.renderTree(map), '<hr>')
+  const list = treeOf({ type: 'thematic_break' })
+  list.children[Symbol.iterator] = function * () {}
+  assert.equal(wasm.renderTree(list), '<hr>')
+  for (const value of [() => 1, Symbol('x'), new Set([1]), new Uint8Array(1), new ArrayBuffer(1), 2n ** 70n, new Map([[1, 2]])]) {
+    assert.throws(() => wasm.renderTree(treeOf(value)), { name: 'TypeError', message: /^invalid tree: / })
+  }
+})
+test('options nested too deeply or inside themselves are refused', () => {
+  const cyclicOptions = { extensions: [] }
+  cyclicOptions.extensions.push(cyclicOptions)
+  let deep = {}
+  for (let i = 0; i < 20000; i++) deep = { deep }
+  const refused = {
+    name: 'CarveOptionError', category: 'usage', option: 'options',
+    message: 'invalid options: nested too deeply or inside themselves',
+  }
+  const tree = wasm.parse('a')
+  for (const options of [cyclicOptions, { extensions: deep }]) {
+    for (const call of [
+      () => wasm.render('a', options), () => wasm.parse('a', options), () => wasm.renderTree(tree, options),
+      () => wasm.write(tree, 'markdown', options), () => wasm.importDocument('a', 'html', options),
+      () => wasm.toProseMirror('a', options), () => wasm.toHtmlWithRenderers('a', options),
+    ]) assert.throws(call, refused)
+  }
+  const withIterator = (iterator) => Object.assign(new Map([['mode', 'static']]), { [Symbol.iterator]: iterator })
+  let reads = 0
+  const once = withIterator(() => {
+    const entries = [['mode', 'static']]
+    return { get next() { if (reads++) throw new Error('read twice'); return () => ({ done: !entries.length, value: entries.pop() }) } }
+  })
+  assert.equal(wasm.render('a', once), wasm.render('a', { mode: 'static' }))
+  for (const map of [new Proxy(new Map(), {}), withIterator(true), withIterator(() => ({ next: () => null }))]) {
+    assert.throws(() => wasm.render('a', map), { name: 'CarveOptionError', message: /^invalid options: TypeError/ })
+    assert.throws(() => wasm.renderTree(map), { name: 'TypeError', message: /^invalid tree: TypeError/ })
+  }
+  const shared = { mode: 'static' }
+  assert.equal(wasm.render('a', { ...shared, extensions: [] }), wasm.render('a', shared))
+  assert.throws(() => wasm.render('a', { mode: () => 1 }), { name: 'CarveOptionError', message: /^invalid options: / })
+})
 test('the source exports read each option as write reads it', () => {
   const quotes = 'carve.smartQuotes'
   const source = '# A "b" \'c\'...\n\n@ada #tag [d](https://example.com) ![e](f.png)\n\n::: note\ng\n:::\n'
