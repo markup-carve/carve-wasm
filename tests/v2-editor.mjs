@@ -157,6 +157,11 @@ test('toHtmlWithRenderers reads the options of render', () => {
     assert.equal(wasm.toHtmlWithRenderers(source, options).html, wasm.render(source, options), JSON.stringify(options))
   }
   assert.match(wasm.toHtmlWithRenderers(source, { idPrefix: 'p-' }).html, /id="p-x"/)
+  // Source has no spelling for the display form, so a transform sets it.
+  const titled = (tree) => JSON.parse(JSON.stringify(tree).replaceAll('"type":"xref"', '"type":"xref","display":"title"'))
+  const label = (xrefDisplay) => wasm.toHtmlWithRenderers('{#t}\n| a |\n^ Table #: Prices\n\nSee </#t>\n', { xrefDisplay, transforms: [titled] })
+    .html.match(/<a href="#t">(.*?)<\/a>/)[1]
+  assert.deepEqual([label(false), label(true)], ['Table 1', 'Prices'])
 })
 
 test('C2-X-075 toHtmlWithRenderers keeps the smart quote options', () => {
