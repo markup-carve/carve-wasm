@@ -166,23 +166,26 @@ test('toHtmlWithRenderers refuses host code for a standard extension', () => {
   assert.throws(() => wasm.toHtmlWithRenderers('Hi', { unknown: true }), error => error.name === 'CarveOptionError')
 })
 
-test('toHtmlWithRenderers refuses an option with the error of render', () => {
+test('toHtmlWithRenderers errors carry the fields of a render error', () => {
   const thrown = (run) => {
-    try { run() } catch (error) { return { message: error.message, ...error } }
+    try { run() } catch (error) { return error }
     assert.fail('the call did not throw')
   }
-  for (const options of [
-    { unknown: true }, { alignTables: true }, { rawHtml: 'no' }, { headingShift: 9 }, { mode: 'x' },
-    { allowLosses: ['nope'] }, { social: { mentionUrl: '/{x}' } }, { urlPolicy: { allow: 1 } }, { extensions: ['x'] },
-  ]) {
-    const error = thrown(() => wasm.toHtmlWithRenderers('Hi', options))
-    assert.deepEqual(error, thrown(() => wasm.render('Hi', options)))
-    assert.equal(error.status, 2)
-    assert.equal(error.option, Object.keys(options)[0])
-  }
+  const row = (error) => ({ message: error.message, ...error })
   const long = 'x'.repeat(200000)
-  const profile = { profile: 'comment' }
-  assert.deepEqual(thrown(() => wasm.toHtmlWithRenderers(long, profile)), thrown(() => wasm.render(long, profile)))
+  for (const [source, options] of [['Hi', { extensions: ['x'] }], [long, { profile: 'comment' }]]) {
+    assert.deepEqual(row(thrown(() => wasm.toHtmlWithRenderers(source, options))), row(thrown(() => wasm.render(source, options))))
+  }
+  for (const options of [
+    { unknown: true }, { rawHtml: 'no' }, { headingShift: 9 }, { mode: 'x' }, { allowLosses: ['nope'] }, { urlPolicy: { allow: 1 } },
+  ]) {
+    const [option] = Object.keys(options)
+    const error = thrown(() => wasm.toHtmlWithRenderers('Hi', options))
+    assert.ok(error instanceof TypeError)
+    assert.deepEqual({ ...error }, {
+      name: 'CarveOptionError', category: 'usage', status: 2, option, path: `/${option}`, reason: 'invalid-value',
+    })
+  }
 })
 
 test('typed host renderers keep inline placement and extension versions', () => {

@@ -524,17 +524,19 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     let map = json
         .as_object()
         .ok_or_else(|| option_error("options", "options must be an object"))?;
-    let selection = select_renderers(&renderers)?;
-
-    // The engine's own option reader checks the JSON options, so this call
-    // refuses what `render` refuses, with the same error.
-    let mut check = map.clone();
-    check.remove("includes");
-    check.insert("renderers".into(), Value::Object(selection.standard));
-    crate::run(serde_json::json!({"call": "render", "source": "", "options": check}))?;
-
     let mut opts = read_options(map)?;
     opts.includes = includes;
+
+    let selection = select_renderers(&renderers)?;
+
+    // The engine's own option reader checks the extension names and the
+    // standard selections, so this call refuses what `render` refuses.
+    let check = serde_json::json!({
+        "call": "render",
+        "source": "",
+        "options": {"extensions": map.get("extensions").cloned().unwrap_or(Value::Array(Vec::new())), "renderers": selection.standard},
+    });
+    crate::run(check)?;
 
     let mut host = api::Carve::new();
     enable_extensions(&mut host, map.get("extensions"), &selection.selected)?;
