@@ -7,7 +7,7 @@ use carve::api::{
     RenderContext, Renderer, SoftBreak, Tree, TreeReadOptions, UrlPolicy,
 };
 use js_sys::{Function, Object, Reflect};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use wasm_bindgen::prelude::*;
@@ -274,16 +274,33 @@ fn apply_object_option(
     Ok(true)
 }
 
+/// `error` with the path and reason `render` gives for the same option.
+fn as_render_refuses(key: &str, item: &Value, error: JsValue) -> JsValue {
+    let request = json!({"call": "render", "source": "", "options": {key: item}});
+    let answer = crate::engine_json(&api::json::call(&request.to_string())).unwrap_or_default();
+    if answer["error"]["option"] == *key {
+        crate::set_error_fields(&error, &answer["error"]);
+    }
+    error
+}
+
 /// The render options this call reads, from the JSON part of `options`.
 fn read_options(map: &serde_json::Map<String, Value>) -> Result<api::RenderOptions, JsValue> {
     let mut out = api::RenderOptions::default();
     for (key, item) in map {
-        if !apply_scalar_option(&mut out, key, item)? && !apply_object_option(&mut out, key, item)?
-        {
-            return Err(option_error(
-                key,
-                format!("toHtmlWithRenderers does not read option {key}"),
-            ));
+        let read = apply_scalar_option(&mut out, key, item)
+            .and_then(|done| Ok(done || apply_object_option(&mut out, key, item)?));
+        match read {
+            Ok(true) => {}
+            Ok(false) => {
+                let error = option_error(
+                    key,
+                    format!("toHtmlWithRenderers does not read option {key}"),
+                );
+                crate::set_error_fields(&error, &json!({"reason": "unread-option"}));
+                return Err(as_render_refuses(key, item, error));
+            }
+            Err(error) => return Err(as_render_refuses(key, item, error)),
         }
     }
     Ok(out)

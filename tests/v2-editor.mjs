@@ -177,14 +177,12 @@ test('toHtmlWithRenderers errors carry the fields of a render error', () => {
     assert.deepEqual(row(thrown(() => wasm.toHtmlWithRenderers(source, options))), row(thrown(() => wasm.render(source, options))))
   }
   for (const options of [
-    { unknown: true }, { rawHtml: 'no' }, { headingShift: 9 }, { mode: 'x' }, { allowLosses: ['nope'] }, { urlPolicy: { allow: 1 } },
+    { unknown: true }, { alignTables: true }, { rawHtml: 'no' }, { headingShift: 9 }, { mode: 'x' }, { allowLosses: ['nope'] },
+    { urlPolicy: { allow: 1 } },
   ]) {
-    const [option] = Object.keys(options)
     const error = thrown(() => wasm.toHtmlWithRenderers('Hi', options))
     assert.ok(error instanceof TypeError)
-    assert.deepEqual({ ...error }, {
-      name: 'CarveOptionError', category: 'usage', status: 2, option, path: `/${option}`, reason: 'invalid-value',
-    })
+    assert.deepEqual({ ...error }, { ...thrown(() => wasm.render('Hi', options)) })
   }
 })
 
