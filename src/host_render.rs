@@ -581,14 +581,22 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     // The engine's own option reader checks the JSON options, so this call
     // refuses what `render` refuses, with the same error.
     let mut check = map.clone();
-    if let Ok(selection) = &selection {
-        check.insert(
-            "renderers".into(),
-            Value::Object(selection.standard.clone()),
-        );
-    }
-    crate::run(serde_json::json!({"call": "render", "source": "", "options": check}))?;
-    let selection = selection?;
+    // A refused selection stays in the request as an invalid value, so the
+    // engine reports the options in its own order.
+    let standard = selection.as_ref().map_or(Value::Bool(false), |selection| {
+        Value::Object(selection.standard.clone())
+    });
+    check.insert("renderers".into(), standard);
+    let checked = crate::run(json!({"call": "render", "source": "", "options": check}));
+    let selection = match (checked, selection) {
+        (Err(error), Err(own)) => {
+            let option = Reflect::get(&error, &"option".into())?;
+            let named = option == "renderers" && renderers.is_object();
+            return Err(if named { own } else { error });
+        }
+        (Err(error), _) | (_, Err(error)) => return Err(error),
+        (Ok(_), Ok(selection)) => selection,
+    };
 
     let mut opts = read_options(map)?;
     opts.includes = includes;
