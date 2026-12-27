@@ -149,6 +149,43 @@ test('toHtmlWithRenderers keeps render options and standard renderers', () => {
   }
 })
 
+test('toHtmlWithRenderers reads the options of render', () => {
+  const source = '{#x}\n# Hi </#x>\n\n```js\na < b\n```\n\n```\nplain\n```\n\n[a](ftp:b)\n'
+  for (const options of [
+    { idPrefix: 'p-' }, { xrefDisplay: true }, { urlPolicy: {} }, { includes: null },
+  ]) {
+    assert.equal(wasm.toHtmlWithRenderers(source, options).html, wasm.render(source, options), JSON.stringify(options))
+  }
+  assert.match(wasm.toHtmlWithRenderers(source, { idPrefix: 'p-' }).html, /id="p-x"/)
+  // Source has no spelling for the display form, so a transform sets it.
+  const titled = (tree) => JSON.parse(JSON.stringify(tree).replaceAll('"type":"xref"', '"type":"xref","display":"title"'))
+  const label = (xrefDisplay) => wasm.toHtmlWithRenderers('{#t}\n| a |\n^ Table #: Prices\n\nSee </#t>\n', { xrefDisplay, transforms: [titled] })
+    .html.match(/<a href="#t">(.*?)<\/a>/)[1]
+  assert.deepEqual([label(false), label(true)], ['Table 1', 'Prices'])
+})
+
+test('C2-X-075 toHtmlWithRenderers keeps the smart quote options', () => {
+  const html = (standard) => {
+    const options = { extensions: ['carve.smartQuotes'], renderers: { 'carve.smartQuotes': standard } }
+    const result = wasm.toHtmlWithRenderers('"a" \'b\'', options)
+    assert.deepEqual(result, { html: wasm.render('"a" \'b\'', options), diagnostics: [], suppressedDiagnostics: 0 })
+    return result.html
+  }
+  assert.equal(html({ standard: { locale: 'de' } }), '<p>„a“ ‚b‘</p>')
+  assert.equal(html({ standard: { openDoubleQuote: '<<', closeDoubleQuote: '>>', openSingleQuote: '(', closeSingleQuote: ')' } }),
+    '<p>&lt;&lt;a&gt;&gt; (b)</p>')
+  assert.equal(html('standard'), '<p>“a” ‘b’</p>')
+})
+
+test('toHtmlWithRenderers enables each listed extension', () => {
+  for (const name of wasm.extensions()) {
+    assert.equal(wasm.toHtmlWithRenderers('Hi', { extensions: [name] }).html, wasm.render('Hi', { extensions: [name] }), name)
+  }
+  const tabs = '::: tabs\n::: tab {title=A}\nx\n:::\n:::\n'
+  const options = { extensions: ['carve.tabs', 'carve.tab'], renderers: { 'carve.tabs': 'standard' } }
+  assert.equal(wasm.toHtmlWithRenderers(tabs, options).html, wasm.render(tabs, options))
+})
+
 test('toHtmlWithRenderers refuses host code for a standard extension', () => {
   assert.throws(() => wasm.toHtmlWithRenderers('Hi', { extensions: ['carve.tabs'], renderers: { 'carve.tabs': () => '' } }),
     error => error.name === 'CarveOptionError' && /C2-T-010/.test(error.message))
