@@ -28,14 +28,14 @@ try {
     const calls = ['toMarkdown', 'toPlainText', 'toAnsi', 'render']
     const body = `import init, * as wasm from '${location.origin}/pkg/web/carve_wasm.js'
       onmessage = async ({ data: { source, calls } }) => {
-        await init()
-        postMessage(calls.map((name) => {
-          try {
+        try {
+          await init()
+          postMessage(calls.map((name) => {
             let output
             for (let i = 0; i < 150; i++) output = wasm[name](source)
             return output
-          } catch (error) { return String(error) }
-        }))
+          }))
+        } catch (error) { postMessage(String(error)) }
       }`
     const deepWorker = new Worker(URL.createObjectURL(new Blob([body], { type: 'text/javascript' })), { type: 'module' })
     const deepReply = await new Promise((resolve, reject) => {
