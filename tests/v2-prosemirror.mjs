@@ -65,11 +65,13 @@ test('the options take a URL policy and a mapping', () => {
 test('a node with no Carve node throws', () => {
   assert.throws(
     () => wasm.fromProseMirror({ type: 'doc', content: [{ type: 'mention', attrs: { id: '7' } }] }),
-    error => error instanceof Error && error.name === 'ProseMirrorError' && /mention/.test(error.message),
+    error => error instanceof Error && error.name === 'ProseMirrorError' && /mention/.test(error.message)
+      && error.path === '/content/0' && error.reason === 'invalid-document',
   )
   assert.throws(() => wasm.proseMirrorToCarve('{'), Error)
   assert.throws(
     () => wasm.fromProseMirror({ type: 'doc', content: [{ type: 'carveBlock', attrs: { carve: { type: 'nope' } } }] }),
-    error => error.name === 'CarveTreeError' && error.category === 'ast-json-invalid' && typeof error.status === 'number',
+    error => error.name === 'CarveTreeError' && error.category === 'ast-json-invalid' && typeof error.status === 'number'
+      && error.path === '/children/0/type' && error.reason === 'unknown-node-type',
   )
 })
