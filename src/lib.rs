@@ -110,6 +110,69 @@ fn engine_json(text: &str) -> serde_json::Result<Value> {
     Ok(value)
 }
 
+/// The JSON nesting a tree object may have. Keep it equal to the limit the
+/// engine's tree reader has on wasm.
+#[cfg(any(
+    feature = "ast-json",
+    feature = "includes",
+    feature = "other-renderers",
+    feature = "reports"
+))]
+const TREE_DEPTH: usize = 1250;
+
+/// Converts a tree object. The conversion recurses once per level, so the
+/// nesting is checked first; a cyclic object exceeds every limit.
+#[cfg(any(
+    feature = "ast-json",
+    feature = "includes",
+    feature = "other-renderers",
+    feature = "reports"
+))]
+fn tree_value(tree: JsValue) -> Result<Value, JsValue> {
+    if deeper_than(&tree, TREE_DEPTH) {
+        return Err(error_from_response(&json!({
+            "name": "CarveTreeError",
+            "category": "ast-json-invalid",
+            "status": 2,
+            "message": "/: JSON nesting exceeds the reader bound",
+            "path": "",
+            "reason": "too-deep",
+        })));
+    }
+    serde_wasm_bindgen::from_value(tree)
+        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")).into())
+}
+
+#[cfg(any(
+    feature = "ast-json",
+    feature = "includes",
+    feature = "other-renderers",
+    feature = "reports"
+))]
+fn deeper_than(root: &JsValue, limit: usize) -> bool {
+    let mut pending = vec![(root.clone(), 1usize)];
+    while let Some((value, depth)) = pending.pop() {
+        if !value.is_object() {
+            continue;
+        }
+        if depth > limit {
+            return true;
+        }
+        let items = if js_sys::Array::is_array(&value) {
+            value.unchecked_into()
+        } else if let Some(map) = value.dyn_ref::<js_sys::Map>() {
+            js_sys::Array::from(&map.values())
+        } else if js_sys::Symbol::iterator().js_in(&value) {
+            continue; // the conversion refuses it, or reads it as bytes
+        } else {
+            js_sys::Object::values(value.unchecked_ref())
+        };
+        let children = items.iter().filter(JsValue::is_object);
+        pending.extend(children.map(|item| (item, depth + 1)));
+    }
+    false
+}
+
 fn respond(response: &str) -> Result<Value, JsValue> {
     let result: Value = engine_json(response)
         .map_err(|e| js_sys::Error::new(&format!("invalid engine response: {e}")))?;
@@ -212,8 +275,7 @@ pub fn lint(source: &str, options: Option<JsValue>) -> Result<JsValue, JsValue> 
 #[cfg(feature = "ast-json")]
 #[wasm_bindgen(js_name = renderTree)]
 pub fn render_tree(tree: JsValue, options: Option<JsValue>) -> Result<String, JsValue> {
-    let tree: Value = serde_wasm_bindgen::from_value(tree)
-        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")))?;
+    let tree = tree_value(tree)?;
     text_field(
         run(json!({"call": "render", "tree": tree, "options": input_options(options)?}))?,
         "html",
@@ -223,8 +285,7 @@ pub fn render_tree(tree: JsValue, options: Option<JsValue>) -> Result<String, Js
 #[cfg(feature = "ast-json")]
 #[wasm_bindgen(js_name = encodeTree)]
 pub fn encode_tree(tree: JsValue) -> Result<String, JsValue> {
-    let tree: Value = serde_wasm_bindgen::from_value(tree)
-        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")))?;
+    let tree = tree_value(tree)?;
     text_field(run(json!({"call": "encodeTree", "tree": tree}))?, "json")
 }
 
@@ -240,16 +301,14 @@ pub fn decode_tree(tree_json: &str) -> Result<JsValue, JsValue> {
 #[cfg(feature = "ast-json")]
 #[wasm_bindgen(js_name = migrateTree)]
 pub fn migrate_tree(tree: JsValue) -> Result<JsValue, JsValue> {
-    let tree: Value = serde_wasm_bindgen::from_value(tree)
-        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")))?;
+    let tree = tree_value(tree)?;
     value_to_js(&run(json!({"call": "migrateTree", "tree": tree}))?)
 }
 
 #[cfg(feature = "includes")]
 #[wasm_bindgen(js_name = includeDependencies)]
 pub fn include_dependencies(tree: JsValue, file: Option<String>) -> Result<JsValue, JsValue> {
-    let tree: Value = serde_wasm_bindgen::from_value(tree)
-        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")))?;
+    let tree = tree_value(tree)?;
     field(
         run(json!({"call": "includeDependencies", "tree": tree, "file": file}))?,
         "dependencies",
@@ -310,8 +369,7 @@ export interface IncludeRegionError extends Error {
 #[cfg(feature = "other-renderers")]
 #[wasm_bindgen(js_name = write)]
 pub fn write(tree: JsValue, target: &str, options: Option<JsValue>) -> Result<String, JsValue> {
-    let tree: Value = serde_wasm_bindgen::from_value(tree)
-        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")))?;
+    let tree = tree_value(tree)?;
     let response = run(
         json!({"call": "write", "tree": tree, "target": target, "options": input_options(options)?}),
     );
@@ -333,8 +391,7 @@ pub fn write_with_diagnostics(
     target: &str,
     options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let tree: Value = serde_wasm_bindgen::from_value(tree)
-        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")))?;
+    let tree = tree_value(tree)?;
     match run(
         json!({"call": "writeWithDiagnostics", "tree": tree, "target": target, "options": input_options(options)?}),
     ) {

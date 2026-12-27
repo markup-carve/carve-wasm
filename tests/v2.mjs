@@ -64,6 +64,37 @@ test('a tree as deep as the engine allows crosses the binding', () => {
     assert.deepEqual(wasm.importDocument(wasm.render(source), 'html').tree.type, 'document')
   }
 })
+const treeCalls = {
+  renderTree: wasm.renderTree,
+  encodeTree: wasm.encodeTree,
+  migrateTree: wasm.migrateTree,
+  includeDependencies: wasm.includeDependencies,
+  write: (tree) => wasm.write(tree, 'markdown'),
+  writeWithDiagnostics: (tree) => wasm.writeWithDiagnostics(tree, 'markdown'),
+}
+const treeOf = (child) => ({ type: 'document', astVersion: '3.0', srcByteLength: 0, children: [child] })
+// The tree has 2 + 2 * quotes levels of JSON: an object and its `children`.
+const quoted = (quotes) => {
+  let node = { type: 'block_quote', children: [] }
+  for (let i = 1; i < quotes; i++) node = { type: 'block_quote', children: [node] }
+  return treeOf(node)
+}
+const cyclic = treeOf({ type: 'block_quote', children: [] })
+cyclic.children[0].children.push(cyclic)
+const cyclicMap = new Map([['type', 'document']])
+cyclicMap.set('children', [cyclicMap])
+for (const [name, call] of Object.entries(treeCalls)) {
+  test(`${name} takes trees of up to 1250 JSON levels`, () => {
+    call(quoted(200))
+    assert.throws(() => call(quoted(624)), { name: 'CarveTreeError', reason: 'too-deep', message: /tree nesting exceeds 200 levels/ })
+    for (const tree of [quoted(625), quoted(20000), cyclic, cyclicMap]) {
+      assert.throws(() => call(tree), {
+        name: 'CarveTreeError', category: 'ast-json-invalid', status: 2, path: '', reason: 'too-deep',
+        message: '/: JSON nesting exceeds the reader bound',
+      })
+    }
+  })
+}
 test('C2-A-012 encodeEnvelope and validateTree pass through the JSON boundary', () => {
   const tree = wasm.parse('Hello')
   const validated = JSON.parse(wasm.call(JSON.stringify({ call: 'validateTree', tree })))
