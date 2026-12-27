@@ -43,8 +43,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 [[package]]
 name = "carve-lang"
 version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd4e931e485c268dbc7603620aafe3544ed9604a4081fafff68560510d54e8b4"
+source = "git+https://github.com/markup-carve/carve-rs?rev=db1b72cfac6a5c21383cf33779b97458ef4cd523#db1b72cfac6a5c21383cf33779b97458ef4cd523"
 dependencies = [
  "aho-corasick",
  "bumpalo",
@@ -54,7 +53,6 @@ dependencies = [
  "finl_unicode",
  "html5ever",
  "libc",
- "markup5ever_rcdom",
  "memchr",
  "regex",
  "regex-syntax",
@@ -257,18 +255,6 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms",
-]
-
-[[package]]
-name = "markup5ever_rcdom"
-version = "0.40.1+unofficial"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64206f12eb431c03d9b6f293846f8b0517578905b6c0cac266aa52f09c11ad7c"
-dependencies = [
- "html5ever",
- "markup5ever",
- "tendril",
- "xml5ever",
 ]
 
 [[package]]
@@ -582,7 +568,6 @@ dependencies = [
  "parking_lot",
  "phf_shared",
  "precomputed-hash",
- "serde",
 ]
 
 [[package]]
@@ -802,16 +787,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link",
-]
-
-[[package]]
-name = "xml5ever"
-version = "0.40.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73290529dc9bc6c6155bf77fdd70ce0061f98ad387586aa3104cddab29206961"
-dependencies = [
- "log",
- "markup5ever",
 ]
 
 [[package]]

@@ -9,27 +9,20 @@ mod export;
 mod host_includes;
 #[cfg(all(feature = "reports", feature = "includes", feature = "other-renderers"))]
 mod host_render;
+mod js_object;
 #[cfg(feature = "prosemirror")]
 mod prosemirror;
 #[cfg(feature = "ast-json")]
 mod session;
 #[cfg(feature = "source-patches")]
 mod source_patch;
-#[cfg(any(
-    feature = "ast-json",
-    feature = "includes",
-    feature = "other-renderers",
-    feature = "reports"
-))]
-mod tree_object;
 
 fn input_options(options: Option<JsValue>) -> Result<Value, JsValue> {
     match options {
         None => Ok(json!({})),
         Some(value) if value.is_null() || value.is_undefined() => Ok(json!({})),
         Some(value) => {
-            let parsed: Value = serde_wasm_bindgen::from_value(value)
-                .map_err(|e| option_error("options", &format!("invalid options: {e}")))?;
+            let parsed = js_object::options(value)?;
             if !parsed.is_object() {
                 return Err(option_error("options", "options must be an object"));
             }
@@ -229,7 +222,7 @@ pub fn lint(source: &str, options: Option<JsValue>) -> Result<JsValue, JsValue> 
 #[cfg(feature = "ast-json")]
 #[wasm_bindgen(js_name = renderTree)]
 pub fn render_tree(tree: JsValue, options: Option<JsValue>) -> Result<String, JsValue> {
-    let tree = tree_object::to_value(tree)?;
+    let tree = js_object::tree(tree)?;
     text_field(
         run(json!({"call": "render", "tree": tree, "options": input_options(options)?}))?,
         "html",
@@ -239,7 +232,7 @@ pub fn render_tree(tree: JsValue, options: Option<JsValue>) -> Result<String, Js
 #[cfg(feature = "ast-json")]
 #[wasm_bindgen(js_name = encodeTree)]
 pub fn encode_tree(tree: JsValue) -> Result<String, JsValue> {
-    let tree = tree_object::to_value(tree)?;
+    let tree = js_object::tree(tree)?;
     text_field(run(json!({"call": "encodeTree", "tree": tree}))?, "json")
 }
 
@@ -255,14 +248,14 @@ pub fn decode_tree(tree_json: &str) -> Result<JsValue, JsValue> {
 #[cfg(feature = "ast-json")]
 #[wasm_bindgen(js_name = migrateTree)]
 pub fn migrate_tree(tree: JsValue) -> Result<JsValue, JsValue> {
-    let tree = tree_object::to_value(tree)?;
+    let tree = js_object::tree(tree)?;
     value_to_js(&run(json!({"call": "migrateTree", "tree": tree}))?)
 }
 
 #[cfg(feature = "includes")]
 #[wasm_bindgen(js_name = includeDependencies)]
 pub fn include_dependencies(tree: JsValue, file: Option<String>) -> Result<JsValue, JsValue> {
-    let tree = tree_object::to_value(tree)?;
+    let tree = js_object::tree(tree)?;
     field(
         run(json!({"call": "includeDependencies", "tree": tree, "file": file}))?,
         "dependencies",
@@ -323,7 +316,7 @@ export interface IncludeRegionError extends Error {
 #[cfg(feature = "other-renderers")]
 #[wasm_bindgen(js_name = write)]
 pub fn write(tree: JsValue, target: &str, options: Option<JsValue>) -> Result<String, JsValue> {
-    let tree = tree_object::to_value(tree)?;
+    let tree = js_object::tree(tree)?;
     let response = run(
         json!({"call": "write", "tree": tree, "target": target, "options": input_options(options)?}),
     );
@@ -345,7 +338,7 @@ pub fn write_with_diagnostics(
     target: &str,
     options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let tree = tree_object::to_value(tree)?;
+    let tree = js_object::tree(tree)?;
     match run(
         json!({"call": "writeWithDiagnostics", "tree": tree, "target": target, "options": input_options(options)?}),
     ) {

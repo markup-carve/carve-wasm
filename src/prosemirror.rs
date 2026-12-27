@@ -17,8 +17,7 @@ fn error(e: &api::Error) -> JsValue {
 
 fn read_options(value: Option<JsValue>) -> Result<ProseMirrorOptions, JsValue> {
     let value: Value = match value {
-        Some(v) if !v.is_null() && !v.is_undefined() => serde_wasm_bindgen::from_value(v)
-            .map_err(|e| crate::option_error("options", &format!("invalid options: {e}")))?,
+        Some(v) if !v.is_null() && !v.is_undefined() => crate::js_object::options(v)?,
         _ => Value::Null,
     };
     ProseMirrorOptions::from_json(&value).map_err(|e| error(&e))

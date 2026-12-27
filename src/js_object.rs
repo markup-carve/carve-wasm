@@ -1,24 +1,60 @@
-//! Reads a tree a host passes as a JavaScript object.
+//! Reads a tree or options a host passes as a JavaScript object.
 
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
-/// The JSON nesting a tree object may have. Keep it equal to the limit the
+/// The JSON nesting an object may have. Keep it equal to the limit the
 /// engine's tree reader has on wasm.
-const TREE_DEPTH: usize = 1250;
+const DEPTH: usize = 1000;
 
-/// Converts a tree object without recursion, reading each value once. An object
-/// nested past the limit or inside itself is refused as the engine refuses it.
-pub fn to_value(tree: JsValue) -> Result<Value, JsValue> {
+enum Refused {
+    /// Nested past the limit, or inside itself.
+    TooDeep,
+    Invalid(serde_wasm_bindgen::Error),
+}
+
+/// A tree object, refused as the engine refuses it when it is too deep.
+#[cfg(any(
+    feature = "ast-json",
+    feature = "includes",
+    feature = "other-renderers",
+    feature = "reports"
+))]
+pub fn tree(value: JsValue) -> Result<Value, JsValue> {
+    to_value(value).map_err(|refused| match refused {
+        Refused::TooDeep => crate::error_from_response(&json!({
+            "name": "CarveTreeError",
+            "category": "ast-json-invalid",
+            "status": 2,
+            "message": "/: JSON nesting exceeds the reader bound",
+            "path": "",
+            "reason": "too-deep",
+        })),
+        Refused::Invalid(e) => js_sys::TypeError::new(&format!("invalid tree: {e}")).into(),
+    })
+}
+
+pub fn options(value: JsValue) -> Result<Value, JsValue> {
+    to_value(value).map_err(|refused| {
+        let why = match refused {
+            Refused::TooDeep => "nested too deeply or inside themselves".to_string(),
+            Refused::Invalid(e) => e.to_string(),
+        };
+        crate::option_error("options", &format!("invalid options: {why}"))
+    })
+}
+
+/// Converts an object without recursion, reading each value once.
+fn to_value(root: JsValue) -> Result<Value, Refused> {
     let ancestors = js_sys::Set::new(&JsValue::UNDEFINED);
     let mut open: Vec<OpenValue> = Vec::new();
-    let mut next = tree;
+    let mut next = root;
     loop {
         let mut done = if !has_members(&next) {
-            Some(leaf_value(next)?)
-        } else if open.len() == TREE_DEPTH || ancestors.has(&next) {
-            return Err(too_deep());
+            Some(serde_wasm_bindgen::from_value(next).map_err(Refused::Invalid)?)
+        } else if open.len() == DEPTH || ancestors.has(&next) {
+            return Err(Refused::TooDeep);
         } else {
             ancestors.add(&next);
             open.push(OpenValue::new(next));
@@ -38,22 +74,6 @@ pub fn to_value(tree: JsValue) -> Result<Value, JsValue> {
             done = open.pop().map(|closed| closed.value);
         };
     }
-}
-
-fn too_deep() -> JsValue {
-    crate::error_from_response(&json!({
-        "name": "CarveTreeError",
-        "category": "ast-json-invalid",
-        "status": 2,
-        "message": "/: JSON nesting exceeds the reader bound",
-        "path": "",
-        "reason": "too-deep",
-    }))
-}
-
-fn leaf_value<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
-    serde_wasm_bindgen::from_value(value)
-        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")).into())
 }
 
 /// Whether the conversion enters a value: an array, a `Map` or a plain object.
@@ -91,12 +111,12 @@ impl OpenValue {
     }
 
     /// The value of a member; an object member is a pair with its key.
-    fn enter(&mut self, member: JsValue) -> Result<JsValue, JsValue> {
+    fn enter(&mut self, member: JsValue) -> Result<JsValue, Refused> {
         if self.value.is_array() {
             return Ok(member);
         }
         let pair: js_sys::Array = member.unchecked_into();
-        self.key = leaf_value(pair.get(0))?;
+        self.key = serde_wasm_bindgen::from_value(pair.get(0)).map_err(Refused::Invalid)?;
         Ok(pair.get(1))
     }
 
