@@ -203,6 +203,8 @@ fn apply_scalar_option(
         "rawHtml" => out.raw_html = flag(key, item)?,
         "sourceLines" => out.source_lines = flag(key, item)?,
         "smartTypography" => out.smart_typography = flag(key, item)?,
+        "xrefDisplay" => out.xref_display = flag(key, item)?,
+        "idPrefix" => out.id_prefix = text(key, item)?.to_string(),
         "roundtrip" => out.roundtrip = flag(key, item)?,
         "strictLosses" => out.strict_losses = flag(key, item)?,
         "headingShift" => out.heading_shift = count(key, item, 5)? as u8,
@@ -250,19 +252,22 @@ fn apply_object_option(
                 .collect::<Result<_, _>>()?
         }
         "urlPolicy" => {
-            let policy = item.as_object().filter(|p| p.len() == 1).ok_or_else(|| {
-                option_error(key, "urlPolicy must have exactly one of allow or deny")
+            let policy = item.as_object().filter(|p| p.len() <= 1).ok_or_else(|| {
+                option_error(key, "urlPolicy must have at most one of allow or deny")
             })?;
             out.url_policy = if let Some(deny) = policy.get("deny") {
                 UrlPolicy::Deny(strings(key, deny)?)
             } else if let Some(allow) = policy.get("allow") {
                 UrlPolicy::Allow(strings(key, allow)?)
+            } else if policy.is_empty() {
+                UrlPolicy::default()
             } else {
                 return Err(option_error(key, "urlPolicy must have allow or deny"));
             };
         }
         "social" => out.social = Some(social_options(key, item)?),
         "extensions" => {}
+        "includes" if item.is_null() => {}
         "includes" => {
             return Err(option_error(
                 key,
@@ -440,14 +445,37 @@ fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
     Ok(selection)
 }
 
+/// The glyph options of a `carve.smartQuotes` selection (C2-X-075).
+fn smart_quotes(selection: &Value) -> Option<api::extensions::SmartQuotesOptions> {
+    let standard = selection.get("standard")?.as_object()?;
+    let glyph = |name: &str| standard.get(name)?.as_str().map(str::to_string);
+    let mut options = api::extensions::SmartQuotesOptions::default();
+    options.locale = glyph("locale");
+    options.open_double_quote = glyph("openDoubleQuote");
+    options.close_double_quote = glyph("closeDoubleQuote");
+    options.open_single_quote = glyph("openSingleQuote");
+    options.close_single_quote = glyph("closeSingleQuote");
+    Some(options)
+}
+
 fn enable_extensions(
     host: &mut api::Carve,
     names: Option<&Value>,
-    selected: &BTreeMap<String, bool>,
+    selection: &RendererSelection,
 ) -> Result<(), JsValue> {
     if let Some(names) = names {
         for name in strings("extensions", names)? {
-            match selected.get(&name) {
+            // A member of `carve.tabs`, with no bundle of its own.
+            if name == "carve.tab" {
+                continue;
+            }
+            let quotes = selection.standard.get(&name).and_then(smart_quotes);
+            if let (true, Some(quotes)) = (name == "carve.smartQuotes", quotes) {
+                host.register(api::extensions::smart_quotes(quotes))
+                    .map_err(|e| option_error("extensions", e.to_string()))?;
+                continue;
+            }
+            match selection.selected.get(&name) {
                 Some(true) if name == "carve.codeGroup" => host
                     .register(api::extensions::code_group({
                         let mut options = api::extensions::CodeGroupOptions::default();
@@ -508,9 +536,18 @@ const TS_HOST_RENDER: &str = r#"
 export type HostRenderer =
   | ((node: any) => string)
   | { interactive?: (node: any) => string; static?: (node: any) => string; version?: string };
+/** `mode` for `carve.tabs` and `carve.codeGroup`, the others for `carve.smartQuotes`. */
+export interface StandardRendererOptions {
+  mode?: string;
+  locale?: string;
+  openDoubleQuote?: string;
+  closeDoubleQuote?: string;
+  openSingleQuote?: string;
+  closeSingleQuote?: string;
+}
 export interface HostRenderOptions {
   [option: string]: unknown;
-  renderers?: Record<string, "standard" | { standard: { mode?: string } } | HostRenderer>;
+  renderers?: Record<string, "standard" | { standard: StandardRendererOptions } | HostRenderer>;
   transforms?: Array<(tree: any) => any>;
 }
 export interface HostRenderResult {
@@ -551,12 +588,12 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
     let check = serde_json::json!({
         "call": "render",
         "source": "",
-        "options": {"extensions": map.get("extensions").cloned().unwrap_or(Value::Array(Vec::new())), "renderers": selection.standard},
+        "options": {"extensions": map.get("extensions").cloned().unwrap_or(Value::Array(Vec::new())), "renderers": selection.standard.clone()},
     });
     crate::run(check)?;
 
     let mut host = api::Carve::new();
-    enable_extensions(&mut host, map.get("extensions"), &selection.selected)?;
+    enable_extensions(&mut host, map.get("extensions"), &selection)?;
     for extension in selection.host_extensions {
         host.register_extension(extension)
             .map_err(|e| option_error("renderers", e.to_string()))?;
