@@ -141,6 +141,17 @@ test('options nested too deeply or inside themselves are refused', () => {
       () => wasm.toProseMirror('a', options), () => wasm.toHtmlWithRenderers('a', options),
     ]) assert.throws(call, refused)
   }
+  const withIterator = (iterator) => Object.assign(new Map([['mode', 'static']]), { [Symbol.iterator]: iterator })
+  let reads = 0
+  const once = withIterator(() => {
+    const entries = [['mode', 'static']]
+    return { get next() { if (reads++) throw new Error('read twice'); return () => ({ done: !entries.length, value: entries.pop() }) } }
+  })
+  assert.equal(wasm.render('a', once), wasm.render('a', { mode: 'static' }))
+  for (const map of [new Proxy(new Map(), {}), withIterator(true), withIterator(() => ({ next: () => null }))]) {
+    assert.throws(() => wasm.render('a', map), { name: 'CarveOptionError', message: /^invalid options: TypeError/ })
+    assert.throws(() => wasm.renderTree(map), { name: 'TypeError', message: /^invalid tree: TypeError/ })
+  }
   const shared = { mode: 'static' }
   assert.equal(wasm.render('a', { ...shared, extensions: [] }), wasm.render('a', shared))
   assert.throws(() => wasm.render('a', { mode: () => 1 }), { name: 'CarveOptionError', message: /^invalid options: / })

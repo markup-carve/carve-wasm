@@ -57,7 +57,7 @@ fn to_value(root: JsValue) -> Result<Value, Refused> {
             return Err(Refused::TooDeep);
         } else {
             ancestors.add(&next);
-            open.push(OpenValue::new(next));
+            open.push(OpenValue::new(next)?);
             None
         };
         next = loop {
@@ -85,6 +85,13 @@ fn has_members(value: &JsValue) -> bool {
             && !js_sys::Symbol::iterator().js_in(value))
 }
 
+#[wasm_bindgen]
+extern "C" {
+    /// `js_sys::Array::from` does not catch what a `Map` iterator throws.
+    #[wasm_bindgen(catch, js_namespace = Array, js_name = from)]
+    fn array_from(value: &JsValue) -> Result<js_sys::Array, JsValue>;
+}
+
 /// An array or object whose members are being converted.
 struct OpenValue {
     source: JsValue,
@@ -94,20 +101,21 @@ struct OpenValue {
 }
 
 impl OpenValue {
-    fn new(source: JsValue) -> Self {
+    fn new(source: JsValue) -> Result<Self, Refused> {
         let (members, value) = if js_sys::Array::is_array(&source) {
             (source.clone().unchecked_into(), json!([]))
         } else if source.has_type::<js_sys::Map>() {
-            (js_sys::Array::from(&source), json!({}))
+            let pairs = array_from(&source).map_err(|e| Refused::Invalid(e.into()))?;
+            (pairs, json!({}))
         } else {
             (js_sys::Object::entries(source.unchecked_ref()), json!({}))
         };
-        Self {
+        Ok(Self {
             source,
             members: members.into_iter(),
             key: String::new(),
             value,
-        }
+        })
     }
 
     /// The value of a member; an object member is a pair with its key.
