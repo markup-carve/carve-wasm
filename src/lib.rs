@@ -120,8 +120,8 @@ fn engine_json(text: &str) -> serde_json::Result<Value> {
 ))]
 const TREE_DEPTH: usize = 1250;
 
-/// Converts a tree object. The conversion recurses once per level, so the
-/// nesting is checked first; a cyclic object exceeds every limit.
+/// Converts a tree object without recursion, reading each value once. An object
+/// nested past the limit or inside itself is refused as the engine refuses it.
 #[cfg(any(
     feature = "ast-json",
     feature = "includes",
@@ -129,18 +129,35 @@ const TREE_DEPTH: usize = 1250;
     feature = "reports"
 ))]
 fn tree_value(tree: JsValue) -> Result<Value, JsValue> {
-    if deeper_than(&tree, TREE_DEPTH) {
-        return Err(error_from_response(&json!({
-            "name": "CarveTreeError",
-            "category": "ast-json-invalid",
-            "status": 2,
-            "message": "/: JSON nesting exceeds the reader bound",
-            "path": "",
-            "reason": "too-deep",
-        })));
+    let ancestors = js_sys::Set::new(&JsValue::UNDEFINED);
+    let mut open: Vec<OpenValue> = Vec::new();
+    let mut next = tree;
+    loop {
+        let mut done = match OpenValue::new(&next) {
+            Some(_) if open.len() == TREE_DEPTH || ancestors.has(&next) => {
+                return Err(too_deep());
+            }
+            Some(value) => {
+                ancestors.add(&next);
+                open.push(value);
+                None
+            }
+            None => Some(leaf_value(next)?),
+        };
+        next = loop {
+            let Some(parent) = open.last_mut() else {
+                return Ok(done.unwrap_or(Value::Null));
+            };
+            if let Some(value) = done.take() {
+                parent.put(value);
+            }
+            if let Some(member) = parent.members.next() {
+                break parent.enter(member)?;
+            }
+            ancestors.delete(&parent.source);
+            done = open.pop().map(|closed| closed.value);
+        };
     }
-    serde_wasm_bindgen::from_value(tree)
-        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")).into())
 }
 
 #[cfg(any(
@@ -149,28 +166,90 @@ fn tree_value(tree: JsValue) -> Result<Value, JsValue> {
     feature = "other-renderers",
     feature = "reports"
 ))]
-fn deeper_than(root: &JsValue, limit: usize) -> bool {
-    let mut pending = vec![(root.clone(), 1usize)];
-    while let Some((value, depth)) = pending.pop() {
-        if !value.is_object() {
-            continue;
-        }
-        if depth > limit {
-            return true;
-        }
-        let items = if js_sys::Array::is_array(&value) {
-            value.unchecked_into()
-        } else if let Some(map) = value.dyn_ref::<js_sys::Map>() {
-            js_sys::Array::from(&map.values())
-        } else if js_sys::Symbol::iterator().js_in(&value) {
-            continue; // the conversion refuses it, or reads it as bytes
+fn too_deep() -> JsValue {
+    error_from_response(&json!({
+        "name": "CarveTreeError",
+        "category": "ast-json-invalid",
+        "status": 2,
+        "message": "/: JSON nesting exceeds the reader bound",
+        "path": "",
+        "reason": "too-deep",
+    }))
+}
+
+#[cfg(any(
+    feature = "ast-json",
+    feature = "includes",
+    feature = "other-renderers",
+    feature = "reports"
+))]
+fn leaf_value<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
+    serde_wasm_bindgen::from_value(value)
+        .map_err(|e| js_sys::TypeError::new(&format!("invalid tree: {e}")).into())
+}
+
+/// An array or object whose members are being converted.
+#[cfg(any(
+    feature = "ast-json",
+    feature = "includes",
+    feature = "other-renderers",
+    feature = "reports"
+))]
+struct OpenValue {
+    source: JsValue,
+    members: js_sys::ArrayIntoIter,
+    key: String,
+    value: Value,
+}
+
+#[cfg(any(
+    feature = "ast-json",
+    feature = "includes",
+    feature = "other-renderers",
+    feature = "reports"
+))]
+impl OpenValue {
+    /// `None` for a value without members.
+    fn new(source: &JsValue) -> Option<Self> {
+        let (members, value) = if js_sys::Array::is_array(source) {
+            (js_sys::Array::from(source), json!([]))
+        } else if let Some(map) = source.dyn_ref::<js_sys::Map>() {
+            (js_sys::Array::from(&map.entries()), json!({}))
+        } else if !source.is_object()
+            || source.has_type::<js_sys::ArrayBuffer>()
+            || js_sys::Symbol::iterator().js_in(source)
+        {
+            return None;
         } else {
-            js_sys::Object::values(value.unchecked_ref())
+            (js_sys::Object::entries(source.unchecked_ref()), json!({}))
         };
-        let children = items.iter().filter(JsValue::is_object);
-        pending.extend(children.map(|item| (item, depth + 1)));
+        Some(Self {
+            source: source.clone(),
+            members: members.into_iter(),
+            key: String::new(),
+            value,
+        })
     }
-    false
+
+    /// The value of a member; an object member is a pair with its key.
+    fn enter(&mut self, member: JsValue) -> Result<JsValue, JsValue> {
+        if self.value.is_array() {
+            return Ok(member);
+        }
+        let pair: js_sys::Array = member.unchecked_into();
+        self.key = leaf_value(pair.get(0))?;
+        Ok(pair.get(1))
+    }
+
+    fn put(&mut self, member: Value) {
+        match &mut self.value {
+            Value::Array(items) => items.push(member),
+            Value::Object(fields) => {
+                fields.insert(std::mem::take(&mut self.key), member);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn respond(response: &str) -> Result<Value, JsValue> {

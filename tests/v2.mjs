@@ -95,6 +95,22 @@ for (const [name, call] of Object.entries(treeCalls)) {
     }
   })
 }
+test('a tree object is read once and may share its parts', () => {
+  const text = { type: 'text', value: 'a' }
+  const paragraph = { type: 'paragraph', children: [text, text] }
+  assert.equal(wasm.renderTree({ ...treeOf(paragraph), children: [paragraph, paragraph] }), '<p>aa</p>\n<p>aa</p>')
+  let reads = 0
+  const once = { type: 'paragraph', get children() { return reads++ ? [] : [text] } }
+  assert.equal(wasm.renderTree(treeOf(once)), '<p>a</p>')
+  assert.equal(reads, 1)
+})
+test('a tree object with other JavaScript values', () => {
+  const map = new Map(Object.entries({ ...treeOf(null), children: [new Map([['type', 'thematic_break']])] }))
+  assert.equal(wasm.renderTree(map), '<hr>')
+  for (const value of [() => 1, Symbol('x'), new Set([1]), new Uint8Array(1), new ArrayBuffer(1), 2n ** 70n, new Map([[1, 2]])]) {
+    assert.throws(() => wasm.renderTree(treeOf(value)), { name: 'TypeError', message: /^invalid tree: / })
+  }
+})
 test('C2-A-012 encodeEnvelope and validateTree pass through the JSON boundary', () => {
   const tree = wasm.parse('Hello')
   const validated = JSON.parse(wasm.call(JSON.stringify({ call: 'validateTree', tree })))
