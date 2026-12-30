@@ -30,9 +30,8 @@ path, so it is not invisible to tooling; what no file states is the consequence.
   cannot reason about together.
 - **The floor is read from carve-rb's DEFAULT BRANCH, not from a carve-rb
   release.** A sibling's in-flight bump can therefore turn this repository's CI
-  red with no commit here and nothing to fix here. That has not bitten yet;
-  whether the floor should read the sibling's latest tag instead is open in
-  markup-carve/carve-wasm#160.
+  red with no commit here and nothing to fix here. That is intended
+  (markup-carve/carve-wasm#160): a tag would hide how far the sibling is ahead.
 - carve-wasm was missing from the release fleet list, which is a separate file
   from the dependency map, and that is why a wave skipped it and a pin sat 34
   commits behind. Adding a repository to this org means adding it there too.
@@ -49,8 +48,7 @@ path, so it is not invisible to tooling; what no file states is the consequence.
    summarize it,
    excluding its version heading. Resolve relative links to that tag, then add
    `**Full Changelog**: https://github.com/markup-carve/carve-wasm/compare/vPREVIOUS...vX.Y.Z`.
-   Include a `[Changelog](https://github.com/markup-carve/carve-wasm/blob/vX.Y.Z/CHANGELOG.md)`
-   link for the intended tag. A shorter summary is allowed if it covers the
+   Do not link to `CHANGELOG.md`. A shorter summary is allowed if it covers the
    breaking changes, cites each breaking entry's ticket when present, and
    references only tickets from that section. Include at least one ticket
    reference if the section has any. Rehearse the notes

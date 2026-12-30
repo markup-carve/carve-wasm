@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 
 const file = process.env.CARVE_V2_EXAMPLES
 if (!file) throw new Error('CARVE_V2_EXAMPLES must name the pinned engine examples.json')
@@ -18,3 +19,9 @@ for (const row of rows) {
 }
 assert.equal(rows.length, 521, 'conformance population changed; review the engine pin')
 assert.ok(rows.some(row => row.id === 'html-69'))
+
+test('extensions() lists every extension of the pinned catalog', () => {
+  const catalog = JSON.parse(readFileSync(join(dirname(file), '../spec-data/extensions.json'), 'utf8'))
+  const listed = wasm.extensions()
+  assert.deepEqual(catalog.extensions.map(({ name }) => name).filter((name) => !listed.includes(name)), [])
+})

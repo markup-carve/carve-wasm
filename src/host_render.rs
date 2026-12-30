@@ -456,24 +456,29 @@ fn enable_extensions(
     selection: &RendererSelection,
 ) -> Result<(), JsValue> {
     if let Some(names) = names {
-        for name in strings("extensions", names)? {
+        let names = strings("extensions", names)?;
+        for name in &names {
+            let name = name.as_str();
             // A member of `carve.tabs`, with no bundle of its own.
             if name == "carve.tab" {
                 continue;
             }
-            let quotes = selection.standard.get(&name).and_then(smart_quotes);
+            let quotes = selection.standard.get(name).and_then(smart_quotes);
             if let (true, Some(quotes)) = (name == "carve.smartQuotes", quotes) {
                 host.register(api::extensions::smart_quotes(quotes))
                     .map_err(|e| option_error("extensions", e.to_string()))?;
                 continue;
             }
-            match selection.selected.get(&name) {
+            match selection.selected.get(name) {
                 Some(true) if name == "carve.codeGroup" => host
                     .register(api::extensions::code_group({
                         let mut options = api::extensions::CodeGroupOptions::default();
                         options.mode = api::extensions::CodeGroupMode::Aria;
                         options
                     }))
+                    .map_err(|e| option_error("extensions", e.to_string()))?,
+                None if name == "carve.references" && selection.selected.contains_key(CITE) => host
+                    .register(references_with_cite_renderer())
                     .map_err(|e| option_error("extensions", e.to_string()))?,
                 aria => {
                     let extension = name
@@ -490,6 +495,45 @@ fn enable_extensions(
                 }
             }
         }
+        enable_member_renderers(host, &names, selection)?;
+    }
+    Ok(())
+}
+
+const CITE: &str = "carve.cite";
+
+/// The bundle of `carve.references` with the renderer of `carve.cite` only.
+/// `enable_standard` cannot give that renderer to a bundle it registered.
+fn references_with_cite_renderer() -> api::extensions::Bundle {
+    let citations = || api::extensions::citations(api::extensions::CitationsOptions::default());
+    let mut bundle = citations();
+    // The bundle declares `carve.cite` first, then `carve.references`.
+    bundle.extensions.truncate(1);
+    let bare = citations().without_renderers();
+    bundle
+        .extensions
+        .extend(bare.extensions.into_iter().skip(1));
+    bundle
+}
+
+/// C2-X-072: `renderers` may name a member that an enabled extension brought,
+/// such as `carve.term` of `carve.glossary`.
+fn enable_member_renderers(
+    host: &mut api::Carve,
+    names: &[String],
+    selection: &RendererSelection,
+) -> Result<(), JsValue> {
+    // `carve.references` brings `carve.cite` with its renderer already.
+    let references = names.iter().any(|name| name == "carve.references");
+    let members = selection
+        .standard
+        .keys()
+        .filter(|name| !names.contains(name) && !(references && *name == CITE));
+    for name in members {
+        let options = api::StandardOptions::new().with_renderer(true);
+        name.parse::<api::StandardExtension>()
+            .and_then(|member| host.enable_standard(member, options))
+            .map_err(|e| option_error("renderers", e.to_string()))?;
     }
     Ok(())
 }
