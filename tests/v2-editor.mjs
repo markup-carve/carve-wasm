@@ -189,6 +189,18 @@ test('toHtmlWithRenderers enables each listed extension', () => {
   assert.throws(() => wasm.toHtmlWithRenderers('Hi', { renderers: { 'carve.term': () => '' } }), /C2-T-010/)
 })
 
+test('C2-X-072 toHtmlWithRenderers renders a member that an enabled extension brings', () => {
+  for (const [extension, member, source] of [
+    ['carve.glossary', 'carve.term', 'A :term[cell].\n\n::: glossary\n: cell\n  A box.\n:::\n'],
+    ['carve.index', 'carve.indexTerm', 'A :index[cell].\n\n::: index\n:::\n'],
+  ]) {
+    const options = { extensions: [extension], renderers: { [member]: 'standard' } }
+    const expected = wasm.renderWithDiagnostics(source, options)
+    assert.notEqual(expected.html, wasm.render(source, { extensions: [extension] }))
+    assert.deepEqual(wasm.toHtmlWithRenderers(source, options), expected)
+  }
+})
+
 test('toHtmlWithRenderers refuses host code for a standard extension', () => {
   assert.throws(() => wasm.toHtmlWithRenderers('Hi', { extensions: ['carve.tabs'], renderers: { 'carve.tabs': () => '' } }),
     error => error.name === 'CarveOptionError' && /C2-T-010/.test(error.message))

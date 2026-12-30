@@ -44,6 +44,7 @@ pub fn split(options: JsValue) -> Result<(JsValue, Option<Includes>), JsValue> {
                 "file" if item.is_undefined() => {}
                 "depth" => includes.depth = limit(&item)?,
                 "bytes" => includes.bytes = limit(&item)?,
+                "count" => includes.count = limit(&item)?,
                 _ => {
                     return Err(crate::option_error(
                         "includes",

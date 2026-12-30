@@ -24,13 +24,13 @@ The binding uses the Rust engine's JSON boundary. Calls use 0.2 names, options a
 | `parseSnapshot(source)`, `reparse(source, changesJson)` | JSON text: source, tree, layout and changed ranges |
 | `new ParserSession(source)` | `snapshot()` and `edit(changesJson)`, the same JSON text |
 
-`toHtmlWithOptions` is an alias for `render`; `toHtml(source)` renders with the default options and reads no second argument. `toMarkdown`, `toPlainText`, `toAnsi`, and `toCarve` use the registered writers, including their `WithOptions` forms. `toCarvePatch`, `importDocument` and `extensions` are also available. `importDocument(source, from, options)` takes `from` as `html`, `markdown`, `gfm` or `djot`. The optional `options` object holds the import options of the engine call, such as `rawHtml`, `strictLosses` and `adapter`; `maxNodes` is the HTML node budget (C2-M-114). An unknown option throws `CarveOptionError`.
+`toHtmlWithOptions` is an alias for `render`; `toHtml(source)` renders with the default options and reads no second argument. `toMarkdown`, `toPlainText`, `toAnsi`, and `toCarve` use the registered writers, including their `WithOptions` forms. `toCarvePatch`, `importDocument` and `extensions` are also available. `importDocument(source, from, options)` takes `from` as `html`, `markdown`, `gfm`, `djot` or `bbcode`. The optional `options` object holds the import options of the engine call, such as `rawHtml`, `strictLosses` and `adapter`; `maxNodes` is the HTML node budget (C2-M-114). An unknown option throws `CarveOptionError`.
 
-`write` accepts `html`, `carve`, `markdown`, `plain`, or `ansi` as a target. The writer calls read format options such as `alignTables` and `normalize`; render policy options such as `rawHtml` belong to `render` and `renderWithDiagnostics`. The Rust engine refuses options that a call does not read.
+`write` accepts `html`, `carve`, `markdown`, `plain`, or `ansi` as a target. The `carve` target reads `alignTables`; `format`, `formatWithDiagnostics` and `toCarveWithOptions` also read `normalize`. Render policy options such as `rawHtml` belong to `render`, `renderWithDiagnostics` and the `html` target. The Rust engine refuses options that a call does not read.
 
 The engine also provides the navigation extensions for heading numbers, permalinks, tables of contents, external links, and autolinks. Its standard extensions include `carve.details`, `carve.mathBlock`, `carve.glossary`, `carve.tabs`, and the `carve.fencedRender.*` diagram presets. Use `extensions()` to list the bundled names. Set `renderers: { name: 'standard' }` to use a standard renderer.
 
-The 0.2 engine imports HTML, Markdown, GFM, and Djot through `importDocument`. For Markdown, use `importDocument(source, 'markdown')` or `'gfm'`; for Djot, use `importDocument(source, 'djot')`. Markdown, GFM, and Djot import behavior is outside the Carve spec. BBCode import is available in carve-js, not in this binding. The local `applySourcePatch` utility still works with UTF-8 byte offsets.
+The 0.2 engine imports HTML, Markdown, GFM, Djot, and BBCode through `importDocument`. For Markdown, use `importDocument(source, 'markdown')` or `'gfm'`; for Djot, use `importDocument(source, 'djot')`; for BBCode, use `importDocument(source, 'bbcode')`. Import behavior for these four formats is outside the Carve spec. The local `applySourcePatch` utility still works with UTF-8 byte offsets.
 
 ## Rendering policy
 
@@ -40,7 +40,7 @@ The 0.2 engine imports HTML, Markdown, GFM, and Djot through `importDocument`. F
 render(source, { rawHtml: true })
 ```
 
-The 0.2 options are `headingIds`, `mode`, `profile`, `rawHtml`, `urlPolicy`, `sections`, `smartTypography`, `sourceLines`, `strictLosses`, `roundtrip`, `idPrefix`, `xrefDisplay`, `symbols`, `labels`, `social`, `headingShift`, `includes`, `extensions`, and `renderers`, when the operation reads them. `alignTables` and `normalize` belong to formatting and writing. Unknown, invalid, and unused options are refused. `lint` also reads `rules`, a map from a rule id to `"on"` or `"off"`, and `platforms`. Style rules such as `fence-closer-indented` are off until `rules` turns them on. `extensions` takes the standard extension names that `extensions()` lists, and `renderers` maps one of them to `"standard"` (except `carve.tab`, which `carve.tabs` renders); host extension code has no form on the JSON boundary (C2-T-010).
+The 0.2 options are `headingIds`, `mode`, `profile`, `rawHtml`, `urlPolicy`, `sections`, `smartTypography`, `softBreak`, `sourceLines`, `strictLosses`, `allowLosses`, `maxLosses`, `roundtrip`, `idPrefix`, `xrefDisplay`, `symbols`, `labels`, `social`, `headingShift`, `codeBlockRenderer`, `includes`, `extensions`, and `renderers`, when the operation reads them. Unknown, invalid, and unused options are refused. `lint` also reads `rules`, a map from a rule id to `"on"` or `"off"`, and `platforms`. Style rules such as `fence-closer-indented` are off until `rules` turns them on. `extensions` takes the standard extension names that `extensions()` lists, and `renderers` maps one of them to `"standard"` (except `carve.tab`, which `carve.tabs` renders); host extension code has no form on the JSON boundary (C2-T-010).
 
 ## Host renderers and transforms
 
@@ -64,7 +64,7 @@ The returned string is inserted as trusted HTML. A callback must be synchronous.
 
 ## Includes
 
-The package is built without file-system access, so the host supplies included files. `includes` on `parse`, `parseWithDiagnostics`, `parseWithLayout`, `render`, `renderWithDiagnostics`, `lint`, `format` and `formatWithDiagnostics` takes a synchronous resolver, alone or as `{ resolver, file?, depth?, bytes? }`, the same shape as carve-js's `IncludeConfig`:
+The package is built without file-system access, so the host supplies included files. `includes` on `parse`, `parseWithDiagnostics`, `parseWithLayout`, `render`, `renderWithDiagnostics`, `lint`, `format` and `formatWithDiagnostics` takes a synchronous resolver, alone or as `{ resolver, file?, depth?, bytes?, count? }`, the same shape as carve-js's `IncludeConfig`:
 
 ```js
 const files = { 'part.crv': 'Included *text*.' }
@@ -75,7 +75,7 @@ render('{{ part.crv }}', { includes: { resolver, file: 'main.crv' } })
 // <p>Included <strong>text</strong>.</p>
 ```
 
-The resolver receives `{ path, section?, options, from? }` for each directive and returns `{ text, id }`, where `text` is a string or a `Uint8Array` of UTF-8, or `{ error }` with `not_found`, `outside_root`, `unreadable` or `non_text`. A resolver that throws or returns another shape counts as `unreadable`. The engine applies its own include rules: the cycle check, the depth and byte limits (`depth` and `bytes` only lower them), region and section selection, and include diagnostics with the included file. `file` is the id of the top-level document, which a cycle can return to. `call(requestJson)` takes no resolver, since JSON text has none; there `includes` is `{"root": DIR}`, which this build refuses. `includeDependencies(tree)` lists the include directives of a tree, so a host can fetch the files before it parses.
+The resolver receives `{ path, section?, options, from? }` for each directive and returns `{ text, id }`, where `text` is a string or a `Uint8Array` of UTF-8, or `{ error }` with `not_found`, `outside_root`, `unreadable` or `non_text`. A resolver that throws or returns another shape counts as `unreadable`. The engine applies its own include rules: the cycle check, the limits for the depth, the bytes and the number of includes (`depth`, `bytes` and `count` only lower them; one expansion tests at most 1,000 includes), region and section selection, and include diagnostics with the included file. `file` is the id of the top-level document, which a cycle can return to. `call(requestJson)` takes no resolver, since JSON text has none; there `includes` is `{"root": DIR}`, which this build refuses. `includeDependencies(tree)` lists the include directives of a tree, so a host can fetch the files before it parses.
 
 ## ProseMirror / Tiptap bridge
 

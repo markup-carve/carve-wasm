@@ -210,6 +210,21 @@ test('host resolver errors, throws and cycles become include diagnostics', () =>
 test('a host include config refuses unknown fields and bad limits', () => {
   assert.throws(() => wasm.render('x', { includes: { resolver, nope: 1 } }), TypeError)
   assert.throws(() => wasm.render('x', { includes: { resolver, depth: -1 } }), TypeError)
+  assert.throws(() => wasm.render('x', { includes: { resolver, count: 1.5 } }), TypeError)
+})
+// C2-N-067: one expansion tests at most 1,000 includes; `count` only lowers that.
+test('a host include config lowers the number of includes', () => {
+  const expanded = (directives, includes) => {
+    const source = '{{ part.crv }}\n\n'.repeat(directives)
+    const { html, diagnostics } = wasm.renderWithDiagnostics(source, { includes })
+    return [html.split('Included').length - 1, [...new Set(diagnostics.map((d) => d.code))]]
+  }
+  assert.deepEqual(expanded(3, { resolver, count: 3 }), [3, []])
+  assert.deepEqual(expanded(3, { resolver, count: 2 }), [2, ['include-budget', 'include-unresolved']])
+  assert.deepEqual(expanded(3, { resolver, count: 0 }), [0, ['include-budget', 'include-unresolved']])
+  for (const includes of [resolver, { resolver, count: 5000 }]) {
+    assert.deepEqual(expanded(1001, includes), [1000, ['include-budget', 'include-unresolved']])
+  }
 })
 test('C2-T-005 HTML writer uses the registered target', () => {
   const tree = wasm.parse('Hello')
@@ -294,6 +309,13 @@ test('C2-T-005 importDocument imports HTML', () => {
   assert.equal(imported.source, 'Hello *world*\n')
   assert.equal(imported.tree.type, 'document')
   assert.deepEqual(imported.diagnostics, [])
+})
+
+test('importDocument reads Markdown, GFM, Djot and BBCode', () => {
+  for (const [from, source] of [['markdown', '**a**'], ['gfm', '**a**'], ['djot', '*a*'], ['bbcode', '[b]a[/b]']]) {
+    assert.equal(wasm.importDocument(source, from).source, '*a*\n', from)
+  }
+  assert.throws(() => wasm.importDocument('a', 'org'), Error)
 })
 
 test('C2-T-005 importDocument forwards its options', () => {

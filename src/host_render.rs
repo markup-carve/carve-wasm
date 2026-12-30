@@ -456,18 +456,20 @@ fn enable_extensions(
     selection: &RendererSelection,
 ) -> Result<(), JsValue> {
     if let Some(names) = names {
-        for name in strings("extensions", names)? {
+        let names = strings("extensions", names)?;
+        for name in &names {
+            let name = name.as_str();
             // A member of `carve.tabs`, with no bundle of its own.
             if name == "carve.tab" {
                 continue;
             }
-            let quotes = selection.standard.get(&name).and_then(smart_quotes);
+            let quotes = selection.standard.get(name).and_then(smart_quotes);
             if let (true, Some(quotes)) = (name == "carve.smartQuotes", quotes) {
                 host.register(api::extensions::smart_quotes(quotes))
                     .map_err(|e| option_error("extensions", e.to_string()))?;
                 continue;
             }
-            match selection.selected.get(&name) {
+            match selection.selected.get(name) {
                 Some(true) if name == "carve.codeGroup" => host
                     .register(api::extensions::code_group({
                         let mut options = api::extensions::CodeGroupOptions::default();
@@ -490,6 +492,27 @@ fn enable_extensions(
                 }
             }
         }
+        enable_member_renderers(host, &names, selection)?;
+    }
+    Ok(())
+}
+
+/// C2-X-072: `renderers` may name a member that an enabled extension brought,
+/// such as `carve.term` of `carve.glossary`.
+fn enable_member_renderers(
+    host: &mut api::Carve,
+    names: &[String],
+    selection: &RendererSelection,
+) -> Result<(), JsValue> {
+    let members = selection
+        .standard
+        .keys()
+        .filter(|name| !names.contains(name));
+    for name in members {
+        let options = api::StandardOptions::new().with_renderer(true);
+        name.parse::<api::StandardExtension>()
+            .and_then(|member| host.enable_standard(member, options))
+            .map_err(|e| option_error("renderers", e.to_string()))?;
     }
     Ok(())
 }
