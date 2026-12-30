@@ -9,6 +9,29 @@ their own.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-30
+
+### Breaking
+
+- `toHtmlWithRenderers` checks its options as `render` does. An invalid option throws an `Error` with the name `CarveOptionError`, no longer a `TypeError`, so check `error.name`. A bad `social` placeholder is refused, and so is a host renderer named `carve.fencedRender.dot`, `carve.fencedRender.puml`, `carve.indexTerm`, `carve.tab` or `carve.term` (#240).
+- `renderTree`, `encodeTree`, `migrateTree`, `includeDependencies`, `write` and `writeWithDiagnostics` refuse a tree object with more than 1,000 levels of nested objects and arrays, or one that contains itself, with a `CarveTreeError` whose reason is `too-deep`. The parsed tree of a single Carve file stays below the limit (#241).
+- One expansion resolves at most 1,000 includes. Later includes stay as written and report `include-budget`; split a document that needs more (markup-carve/carve#8815).
+
+### Fixes
+
+- `parse`, `decodeTree`, `parseSnapshot`, `fromProseMirrorWithReport` and host transforms accept every tree the engine produces. Lists nested 31 levels deep used to fail (#237).
+- A `ParserSession` edit that throws leaves the session as it was (#237).
+- `toMarkdown`, `toPlainText`, `toAnsi` and their `WithOptions` forms export every document that `render` accepts, also deeply nested ones in a web worker (#242).
+- `toHtmlWithRenderers` reads the smart quote locale and glyphs, `idPrefix`, `xrefDisplay`, an empty `urlPolicy`, `includes: null` and the `carve.tab` extension (#239), and `codeBlockRenderer` in its JSON form (#240).
+- `toHtmlWithRenderers` renders `carve.term`, `carve.indexTerm` and `carve.cite` when only the extension that brings them is enabled and `renderers` names them (#244).
+- The reference says that `toHtml` takes no options (#236), that `importDocument` reads `bbcode`, and lists the render options that were missing (#244).
+
+### Improvements
+
+- Thrown errors carry all fields of the engine's error, such as `option`, `path`, `reason`, `limit`, `profile` and `diagnostics` (#238).
+- `extensions()` also lists `carve.fencedRender.dot`, `carve.fencedRender.puml`, `carve.indexTerm`, `carve.tab` and `carve.term` (#240).
+- The `includes` option takes `count`, which lowers the number of includes one expansion resolves (#244).
+
 ## [0.2.3] - 2026-12-19
 
 ### Fixes
