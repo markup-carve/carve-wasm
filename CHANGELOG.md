@@ -13,11 +13,11 @@ their own.
 
 ### Breaking
 
-- `toHtmlWithRenderers` checks its options as `render` does. An invalid option throws an `Error` with the name `CarveOptionError`, no longer a `TypeError`, so check `error.name`. A bad `social` placeholder is refused, and so is a host renderer named `carve.fencedRender.dot`, `carve.fencedRender.puml`, `carve.indexTerm`, `carve.tab` or `carve.term` (#240).
+- `toHtmlWithRenderers` checks its options as `render` does. An option that the engine refuses throws a plain `Error` with the name `CarveOptionError`, no longer a `TypeError`. A value that the binding itself refuses, such as `transforms: ['x']`, still throws a `TypeError` with that name, so check `error.name`. A bad `social` placeholder is refused, and so is a host renderer named `carve.fencedRender.dot`, `carve.fencedRender.puml`, `carve.indexTerm`, `carve.tab` or `carve.term` (#240).
 - `renderTree`, `encodeTree`, `migrateTree`, `includeDependencies`, `write` and `writeWithDiagnostics` refuse a tree object with more than 1,000 levels of nested objects and arrays, or one that contains itself, with a `CarveTreeError` whose reason is `too-deep`. The parsed tree of a single Carve file stays below the limit (#241).
 - One expansion resolves at most 1,000 includes. Later includes stay as written and report `include-budget`; split a document that needs more (markup-carve/carve#8815).
-- The `rules` option of `lint` takes lint codes only. Any other id is an option error, so remove parse, render-loss and obsolete ids (#245).
-- `write` and `writeWithDiagnostics` refuse an option that the target does not read, such as `alignTables` for HTML. Remove the option that the error names (#245).
+- The `rules` option of `lint` takes lint codes only. Any other id is an option error, so remove parse, render-loss and obsolete ids (#245, markup-carve/carve-rs#6069).
+- `write` and `writeWithDiagnostics` refuse an option that the target does not read, such as `alignTables` for HTML. Remove the option that the error names (#245, markup-carve/carve-rs#6091).
 
 ### Fixes
 
