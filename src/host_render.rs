@@ -477,6 +477,9 @@ fn enable_extensions(
                         options
                     }))
                     .map_err(|e| option_error("extensions", e.to_string()))?,
+                None if name == "carve.references" && selection.selected.contains_key(CITE) => host
+                    .register(references_with_cite_renderer())
+                    .map_err(|e| option_error("extensions", e.to_string()))?,
                 aria => {
                     let extension = name
                         .parse::<api::StandardExtension>()
@@ -497,6 +500,22 @@ fn enable_extensions(
     Ok(())
 }
 
+const CITE: &str = "carve.cite";
+
+/// The bundle of `carve.references` with the renderer of `carve.cite` only.
+/// `enable_standard` cannot give that renderer to a bundle it registered.
+fn references_with_cite_renderer() -> api::extensions::Bundle {
+    let citations = || api::extensions::citations(api::extensions::CitationsOptions::default());
+    let mut bundle = citations();
+    // The bundle declares `carve.cite` first, then `carve.references`.
+    bundle.extensions.truncate(1);
+    let bare = citations().without_renderers();
+    bundle
+        .extensions
+        .extend(bare.extensions.into_iter().skip(1));
+    bundle
+}
+
 /// C2-X-072: `renderers` may name a member that an enabled extension brought,
 /// such as `carve.term` of `carve.glossary`.
 fn enable_member_renderers(
@@ -504,10 +523,12 @@ fn enable_member_renderers(
     names: &[String],
     selection: &RendererSelection,
 ) -> Result<(), JsValue> {
+    // `carve.references` brings `carve.cite` with its renderer already.
+    let references = names.iter().any(|name| name == "carve.references");
     let members = selection
         .standard
         .keys()
-        .filter(|name| !names.contains(name));
+        .filter(|name| !names.contains(name) && !(references && *name == CITE));
     for name in members {
         let options = api::StandardOptions::new().with_renderer(true);
         name.parse::<api::StandardExtension>()

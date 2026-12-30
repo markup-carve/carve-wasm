@@ -193,11 +193,14 @@ test('C2-X-072 toHtmlWithRenderers renders a member that an enabled extension br
   for (const [extension, member, source] of [
     ['carve.glossary', 'carve.term', 'A :term[cell].\n\n::: glossary\n: cell\n  A box.\n:::\n'],
     ['carve.index', 'carve.indexTerm', 'A :index[cell].\n\n::: index\n:::\n'],
+    ['carve.references', 'carve.cite', 'A :cite[doe].\n\n::: references\n:::\n'],
   ]) {
     const options = { extensions: [extension], renderers: { [member]: 'standard' } }
     const expected = wasm.renderWithDiagnostics(source, options)
-    assert.notEqual(expected.html, wasm.render(source, { extensions: [extension] }))
+    assert.notDeepEqual(expected, wasm.renderWithDiagnostics(source, { extensions: [extension] }))
     assert.deepEqual(wasm.toHtmlWithRenderers(source, options), expected)
+    options.renderers[extension] = 'standard'
+    assert.deepEqual(wasm.toHtmlWithRenderers(source, options), wasm.renderWithDiagnostics(source, options))
   }
 })
 
