@@ -42,8 +42,9 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "carve-lang"
-version = "0.2.3"
-source = "git+https://github.com/markup-carve/carve-rs?rev=db1b72cfac6a5c21383cf33779b97458ef4cd523#db1b72cfac6a5c21383cf33779b97458ef4cd523"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c39a29368767af5923d066acc462910ba5954331d59f68d1cd5f8bd693a66626"
 dependencies = [
  "aho-corasick",
  "bumpalo",

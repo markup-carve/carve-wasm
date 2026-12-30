@@ -9,16 +9,20 @@ their own.
 
 ## [Unreleased]
 
-## [0.2.4] - 2026-12-30
+## [0.2.4] - 2026-12-31
 
 ### Breaking
 
 - `toHtmlWithRenderers` checks its options as `render` does. An invalid option throws an `Error` with the name `CarveOptionError`, no longer a `TypeError`, so check `error.name`. A bad `social` placeholder is refused, and so is a host renderer named `carve.fencedRender.dot`, `carve.fencedRender.puml`, `carve.indexTerm`, `carve.tab` or `carve.term` (#240).
 - `renderTree`, `encodeTree`, `migrateTree`, `includeDependencies`, `write` and `writeWithDiagnostics` refuse a tree object with more than 1,000 levels of nested objects and arrays, or one that contains itself, with a `CarveTreeError` whose reason is `too-deep`. The parsed tree of a single Carve file stays below the limit (#241).
 - One expansion resolves at most 1,000 includes. Later includes stay as written and report `include-budget`; split a document that needs more (markup-carve/carve#8815).
+- The `rules` option of `lint` takes lint codes only. Any other id is an option error, so remove parse, render-loss and obsolete ids (#245).
+- `write` and `writeWithDiagnostics` refuse an option that the target does not read, such as `alignTables` for HTML. Remove the option that the error names (#245).
 
 ### Fixes
 
+- Built on carve-rs 0.2.4: the writer and the imports keep more content and report each loss at its place, and large documents with repeated markup take linear time (#245).
+- A straight quote behind a colon or an equals sign closes when a space, the end of the text or closing punctuation follows, so `"Note:"` ends in a closing quote. Re-check pinned HTML and formatted sources (#245).
 - `parse`, `decodeTree`, `parseSnapshot`, `fromProseMirrorWithReport` and host transforms accept every tree the engine produces. Lists nested 31 levels deep used to fail (#237).
 - A `ParserSession` edit that throws leaves the session as it was (#237).
 - `toMarkdown`, `toPlainText`, `toAnsi` and their `WithOptions` forms export every document that `render` accepts, also deeply nested ones in a web worker (#242).
@@ -28,6 +32,8 @@ their own.
 
 ### Improvements
 
+- The `carve.tableChart` extension draws a bar, line or pie chart from a pipe table and keeps the table below it (#245).
+- `lint` reports the separator row of a pasted Markdown table as `markdown-table-separator-row` (#245).
 - Thrown errors carry all fields of the engine's error, such as `option`, `path`, `reason`, `limit`, `profile` and `diagnostics` (#238).
 - `extensions()` also lists `carve.fencedRender.dot`, `carve.fencedRender.puml`, `carve.indexTerm`, `carve.tab` and `carve.term` (#240).
 - The `includes` option takes `count`, which lowers the number of includes one expansion resolves (#244).
