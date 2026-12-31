@@ -1,6 +1,6 @@
 [package]
 name = "carve-wasm"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 rust-version = "1.89"
 description = "WASM bindings for the Carve parser and HTML renderer."
@@ -26,8 +26,8 @@ reports = []
 source-patches = []
 
 [dependencies]
-# Use the engine from carve-rs main.
-carve = { git = "https://github.com/markup-carve/carve-rs", rev = "db1b72cfac6a5c21383cf33779b97458ef4cd523", package = "carve-lang", default-features = false, features = ["unstable-incremental"] }
+# Use the published carve-lang 0.2.5 engine.
+carve = { version = "=0.2.5", package = "carve-lang", default-features = false, features = ["unstable-incremental"] }
 wasm-bindgen = "0.2"
 js-sys = "0.3"
 serde = { version = "1", features = ["derive"] }
