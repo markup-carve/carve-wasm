@@ -18,6 +18,7 @@ their own.
 - One expansion resolves at most 1,000 includes. Later includes stay as written and report `include-budget`; split a document that needs more (markup-carve/carve#8815).
 - The `rules` option of `lint` takes lint codes only. Any other id is an option error, so remove parse, render-loss and obsolete ids (#245, markup-carve/carve-rs#6069).
 - `write` and `writeWithDiagnostics` refuse an option that the target does not read, such as `alignTables` for HTML. Remove the option that the error names (#245, markup-carve/carve-rs#6091).
+- Enabling `carve.spoiler` or `carve.spoilerBlock` now enables both, and one without a renderer shows its content without the spoiler wrapper. Give both a renderer, for example `renderers: { 'carve.spoiler': 'standard', 'carve.spoilerBlock': 'standard' }` (#245, markup-carve/carve-rs#6097).
 
 ### Fixes
 
