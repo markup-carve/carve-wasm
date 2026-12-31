@@ -311,6 +311,12 @@ test('C2-T-005 importDocument imports HTML', () => {
   assert.deepEqual(imported.diagnostics, [])
 })
 
+test('importDocument keeps the id of a table with a width gap', () => {
+  const imported = wasm.importDocument('<table id="t"><colgroup><col><col style="width:30%"></colgroup><tr><td>a</td><td>b</td></tr></table>', 'html')
+  assert.equal(imported.source, '{#t}\n| a | b |\n')
+  assert.deepEqual(imported.diagnostics.map(({ code }) => code), ['field-unspellable'])
+})
+
 test('importDocument reads Markdown, GFM, Djot and BBCode', () => {
   for (const [from, source] of [['markdown', '**a**'], ['gfm', '**a**'], ['djot', '*a*'], ['bbcode', '[b]a[/b]']]) {
     assert.equal(wasm.importDocument(source, from).source, '*a*\n', from)

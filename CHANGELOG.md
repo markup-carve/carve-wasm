@@ -21,7 +21,7 @@ their own.
 
 ### Fixes
 
-- Built on carve-rs 0.2.4: the writer and the imports keep more content and report each loss at its place, and large documents with repeated markup take linear time (#245).
+- Built on carve-rs 0.2.5: the writer and the imports keep more content and report each loss at its place, and large documents with repeated markup take linear time (#245).
 - A straight quote behind a colon or an equals sign closes when a space, the end of the text or closing punctuation follows, so `"Note:"` ends in a closing quote. Re-check pinned HTML and formatted sources (#245).
 - `parse`, `decodeTree`, `parseSnapshot`, `fromProseMirrorWithReport` and host transforms accept every tree the engine produces. Lists nested 31 levels deep used to fail (#237).
 - A `ParserSession` edit that throws leaves the session as it was (#237).
