@@ -54,7 +54,10 @@ fn flag(options: &Value, name: &str) -> Option<bool> {
 
 fn common(options: &Value) -> CommonExportOptions {
     let mut out = CommonExportOptions::default();
-    out.max_losses = usize::MAX;
+    out.max_losses = options["maxLosses"]
+        .as_u64()
+        .and_then(|limit| usize::try_from(limit).ok())
+        .unwrap_or(usize::MAX);
     out.smart_typography = flag(options, "smartTypography").unwrap_or(out.smart_typography);
     out.strict_losses = flag(options, "strictLosses").unwrap_or(out.strict_losses);
     if let Some(profile) = options["profile"]

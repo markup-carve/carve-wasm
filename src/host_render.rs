@@ -2,6 +2,7 @@
 //! The JSON boundary has no form for host code (C2-T-010), so this call builds
 //! the host itself, as the native Python and Ruby bindings do.
 
+use crate::callback_node::{self, Declarations};
 use carve::api::{
     self, Channel, DocumentTransform, Extension, ExtensionDeclaration, HeadingIds, Mode, Profile,
     RenderContext, Renderer, SoftBreak, Tree, TreeReadOptions, UrlPolicy,
@@ -12,10 +13,19 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use wasm_bindgen::prelude::*;
 
+/// What the callbacks of one render share.
+struct HostContext {
+    /// The declarations of each transformed tree. The engine can still refuse such a tree,
+    /// and then renders the one before it.
+    declarations: Vec<Declarations>,
+    /// Name and version of the extensions registered through `renderers`.
+    registered: Vec<(String, String)>,
+}
+
 /// A JS function the engine calls during the render.
 struct HostFunction {
     callback: Function,
-    declarations: Arc<Mutex<Vec<ExtensionDeclaration>>>,
+    context: Arc<Mutex<HostContext>>,
 }
 
 // SAFETY: wasm32-unknown-unknown without atomics runs on one thread, so the
@@ -67,32 +77,16 @@ impl Renderer for HostFunction {
             _ => return Err(host_error("host renderer received a non-extension node")),
         };
         let declaration = ExtensionDeclaration::new(name, version);
-        let mut document = api::parse("", &api::ParseOptions::default())?.into_document();
-        if inline {
-            let mut paragraph = api::ast::Paragraph::default();
-            paragraph.children.push(node.clone());
-            document
-                .children
-                .push(api::ast::Node::Paragraph(Box::new(paragraph)));
-        } else {
-            document.children.push(node.clone());
+        let context = self.context.lock().map_err(host_error)?;
+        let mut json = Err(host_error("no declarations"));
+        for known in context.declarations.iter().rev() {
+            json = callback_node::document_json(node, inline, known, &declaration);
+            if json.is_ok() {
+                break;
+            }
         }
-        let mut declarations = self
-            .declarations
-            .lock()
-            .map_err(|e| host_error(e.to_string()))?
-            .clone();
-        if !declarations
-            .iter()
-            .any(|item| item.name == name && item.version == version)
-        {
-            declarations.push(declaration);
-        }
-        document.extensions = Some(declarations.clone());
-        let mut read = TreeReadOptions::default();
-        read.extensions = &declarations;
-        let tree = Tree::try_from_document(&document, &read)?;
-        let value = crate::engine_json(&api::encode_tree(&tree)).map_err(host_error)?;
+        drop(context);
+        let value = crate::engine_json(&json?).map_err(host_error)?;
         let node_value = &value["children"][0];
         let value = if inline {
             &node_value["children"][0]
@@ -120,12 +114,32 @@ impl DocumentTransform for HostFunction {
             .call1(&JsValue::NULL, &arg)
             .map_err(|e| host_error(js_message(&e)))?;
         let next = json_text(&result).map_err(|e| host_error(js_message(&e)))?;
-        let tree = api::decode_tree(&next, &TreeReadOptions::default())?;
-        *self
-            .declarations
-            .lock()
-            .map_err(|e| host_error(e.to_string()))? =
-            tree.document().extensions.clone().unwrap_or_default();
+        let rows = |tree: &JsValue| -> Vec<ExtensionDeclaration> {
+            let rows = Reflect::get(tree, &"extensions".into()).and_then(|rows| from_js(&rows));
+            rows.ok()
+                .and_then(|rows| serde_json::from_value(rows).ok())
+                .unwrap_or_default()
+        };
+        // An envelope and its document can both declare extensions.
+        let mut declared = rows(&result);
+        if let Ok(document) = Reflect::get(&result, &"document".into()) {
+            declared.extend(rows(&document));
+        }
+        let mut context = self.context.lock().map_err(host_error)?;
+        // A required extension is accepted only with a registration (C2-X-003).
+        let known: Vec<_> = declared
+            .iter()
+            .filter(|row| {
+                let mut registered = context.registered.iter();
+                registered.any(|(name, version)| *name == row.name && *version == row.version)
+            })
+            .cloned()
+            .collect();
+        let mut read = TreeReadOptions::default();
+        read.extensions = &known;
+        let tree = api::decode_tree(&next, &read)?;
+        let declared = callback_node::declarations(tree.document());
+        context.declarations.push(declared);
         Ok(tree)
     }
 }
@@ -341,7 +355,7 @@ fn standard_selection(value: &JsValue) -> Result<Option<bool>, JsValue> {
 fn host_renderers(
     name: &str,
     value: &JsValue,
-    declarations: &Arc<Mutex<Vec<ExtensionDeclaration>>>,
+    context: &Arc<Mutex<HostContext>>,
 ) -> Result<Extension, JsValue> {
     let mut version = "1".to_string();
     let mut renderers: Vec<(Channel, Function)> = Vec::new();
@@ -387,6 +401,11 @@ fn host_renderers(
             ),
         ));
     }
+    context
+        .lock()
+        .map_err(|e| option_error("renderers", e.to_string()))?
+        .registered
+        .push((name.to_string(), version.clone()));
     let mut extension =
         Extension::new(ExtensionDeclaration::new(name, version)).with_trusted_raw(true);
     for (channel, renderer) in renderers {
@@ -394,7 +413,7 @@ fn host_renderers(
             channel,
             HostFunction {
                 callback: renderer,
-                declarations: Arc::clone(declarations),
+                context: Arc::clone(context),
             },
         );
     }
@@ -405,7 +424,7 @@ struct RendererSelection {
     selected: BTreeMap<String, bool>,
     standard: serde_json::Map<String, Value>,
     host_extensions: Vec<Extension>,
-    declarations: Arc<Mutex<Vec<ExtensionDeclaration>>>,
+    context: Arc<Mutex<HostContext>>,
 }
 
 fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
@@ -413,7 +432,10 @@ fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
         selected: BTreeMap::new(),
         standard: serde_json::Map::new(),
         host_extensions: Vec::new(),
-        declarations: Arc::new(Mutex::new(Vec::new())),
+        context: Arc::new(Mutex::new(HostContext {
+            declarations: vec![Declarations::new()],
+            registered: Vec::new(),
+        })),
     };
     if renderers.is_object() {
         for name in Object::keys(renderers.unchecked_ref::<Object>()).iter() {
@@ -430,11 +452,9 @@ fn select_renderers(renderers: &JsValue) -> Result<RendererSelection, JsValue> {
                     "renderers: {name}: a standard extension takes \"standard\"; host renderers render host extensions (C2-T-010)"
                 )));
             } else {
-                selection.host_extensions.push(host_renderers(
-                    &name,
-                    &value,
-                    &selection.declarations,
-                )?);
+                selection
+                    .host_extensions
+                    .push(host_renderers(&name, &value, &selection.context)?);
             }
         }
     } else if !renderers.is_undefined() && !renderers.is_null() {
@@ -541,7 +561,7 @@ fn enable_member_renderers(
 fn register_transforms(
     host: &mut api::Carve,
     transforms: &JsValue,
-    declarations: &Arc<Mutex<Vec<ExtensionDeclaration>>>,
+    context: &Arc<Mutex<HostContext>>,
 ) -> Result<(), JsValue> {
     if transforms.is_undefined() || transforms.is_null() {
         return Ok(());
@@ -558,7 +578,7 @@ fn register_transforms(
         ))
         .with_transform(HostFunction {
             callback,
-            declarations: Arc::clone(declarations),
+            context: Arc::clone(context),
         });
         host.register_extension(extension)
             .map_err(|e| option_error("transforms", e.to_string()))?;
@@ -644,7 +664,7 @@ pub fn to_html_with_renderers(source: &str, options: Option<JsValue>) -> Result<
         host.register_extension(extension)
             .map_err(|e| option_error("renderers", e.to_string()))?;
     }
-    register_transforms(&mut host, &transforms, &selection.declarations)?;
+    register_transforms(&mut host, &transforms, &selection.context)?;
 
     let rendered = host
         .render_with_diagnostics(source, &opts)

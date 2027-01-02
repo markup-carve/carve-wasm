@@ -3,6 +3,8 @@
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+#[cfg(all(feature = "reports", feature = "includes", feature = "other-renderers"))]
+mod callback_node;
 #[cfg(feature = "other-renderers")]
 mod export;
 #[cfg(feature = "includes")]

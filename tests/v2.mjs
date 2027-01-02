@@ -165,7 +165,7 @@ test('the source exports read each option as write reads it', () => {
   const outcomes = new Set()
   for (const options of [
     undefined, null, {}, { smartTypography: false }, { profile: 'comment' }, { headingShift: 2 }, { headingShift: 0 }, { headingShift: 9 },
-    { roundtrip: true }, { strictLosses: true }, { maxLosses: 1 }, { urlPolicy: { deny: ['https'] } }, { urlPolicy: { allow: ['mailto'] } },
+    { roundtrip: true }, { strictLosses: true }, { maxLosses: 1 }, { strictLosses: true, maxLosses: 0 }, { strictLosses: true, maxLosses: 1 }, { urlPolicy: { deny: ['https'] } }, { urlPolicy: { allow: ['mailto'] } },
     { social: { mentionUrl: 'https://example.com/{name}' } }, { social: { mentionUrl: '/{x}' } }, { extensions: [quotes] },
     { extensions: [quotes], renderers: { [quotes]: 'standard' } }, { extensions: [quotes], renderers: { [quotes]: { standard: { locale: 'de' } } } },
     { renderers: { [quotes]: 'standard' } }, { extensions: ['nope'] }, { rawHtml: true }, { unknown: 1 }, 'text',
