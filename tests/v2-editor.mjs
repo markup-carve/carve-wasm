@@ -148,7 +148,7 @@ test('a refused transform keeps the declarations of its input', () => {
 test('a required extension needs a renderer for its name and version', () => {
   const title = [{ type: 'text', value: 'T' }]
   const tree = noteTree({ slots: { title } }, {}, { required: true, slots: ['title'] })
-  for (const view of [tree, { astVersion: '3.0', document: tree }, { astVersion: '3.0', extensions: [], document: tree }]) {
+  for (const view of [tree, { astVersion: '3.0', document: tree }, { astVersion: '3.0', extensions: [], document: tree }, { toJSON: () => tree }]) {
     const result = renderNote(view)
     assert.deepEqual([result.html, result.diagnostics], ['<b>note</b>', []])
   }
