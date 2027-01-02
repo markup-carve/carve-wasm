@@ -108,6 +108,57 @@ test('toHtmlWithRenderers calls a host renderer on a claimed node', () => {
   assert.equal(both.html, '<svg>graph TD;</svg>')
 })
 
+const NOTE = { type: 'block_extension', name: 'ex.note', version: '1', children: [], fallback: [] }
+const noteTree = (node, more = {}, declaration = {}) => ({
+  type: 'document', astVersion: '3.0', children: [{ ...NOTE, ...node }],
+  extensions: [{ name: 'ex.note', version: '1', required: false, slots: [], ...declaration }], ...more,
+})
+function renderNote(tree, options = {}) {
+  const seen = []
+  const renderers = { 'ex.note': node => { seen.push(node); return '<b>note</b>' } }
+  return { ...wasm.toHtmlWithRenderers('Hi', { transforms: [() => tree], renderers, ...options }), seen }
+}
+
+test('a host renderer receives a node with references outside it', () => {
+  const resources = [{ id: 'cover', mediaType: 'image/png', digest: `sha256:${'0'.repeat(64)}` }]
+  const row = cell => [{ type: 'table_row', children: [{ type: 'table_cell', ...cell,
+    children: [{ type: 'cell_paragraph', children: [{ type: 'text', value: 'x' }] }] }] }]
+  const table = (type, cell) => ({ type: 'table', columns: [], children: [{ type, children: row(cell) }] })
+  const headers = noteTree({ children: [table('table_body', { header: false, headerIds: ['h'] })] })
+  headers.children.push(table('table_head', { header: true, attrs: { id: 'h' } }))
+  for (const tree of [noteTree({ resourceIds: ['cover'] }, { resources }), headers]) {
+    const result = renderNote(tree)
+    assert.ok(result.html.startsWith('<b>note</b>'), result.html)
+    assert.deepEqual(result.diagnostics, [])
+    assert.deepEqual(result.seen, [tree.children[0]])
+  }
+})
+
+test('a refused transform keeps the declarations of its input', () => {
+  const inner = { ...NOTE, name: 'ex.inner' }
+  const tree = noteTree({ children: [inner] })
+  tree.extensions.push({ name: 'ex.inner', version: '1', required: false, slots: [] })
+  const twice = { type: 'paragraph', attrs: { id: 'x' }, children: [] }
+  const repeatId = view => ({ ...view, extensions: [], children: [twice, twice] })
+  const result = renderNote(tree, { transforms: [() => tree, repeatId] })
+  assert.equal(result.html, '<b>note</b>')
+  assert.deepEqual(result.diagnostics.map(d => d.code), ['extension-transform-failed'])
+})
+
+test('a required extension needs a renderer for its name and version', () => {
+  const title = [{ type: 'text', value: 'T' }]
+  const tree = noteTree({ slots: { title } }, {}, { required: true, slots: ['title'] })
+  for (const view of [tree, { astVersion: '3.0', document: tree }, { astVersion: '3.0', extensions: [], document: tree }, { toJSON: () => tree }]) {
+    const result = renderNote(view)
+    assert.deepEqual([result.html, result.diagnostics], ['<b>note</b>', []])
+  }
+  for (const renderers of [{}, { 'ex.note': { version: '2', interactive: () => 'x' } }]) {
+    const refused = renderNote(tree, { renderers })
+    assert.equal(refused.html, '<p>Hi</p>')
+    assert.deepEqual(refused.diagnostics.map(d => d.code), ['extension-transform-failed'])
+  }
+})
+
 test('a failing renderer or transform keeps the fallback and reports it', () => {
   const boom = () => { throw new Error('callback failed') }
   const failed = wasm.toHtmlWithRenderers(MERMAID, { transforms: [claim], renderers: { 'ex.mermaid': boom } })

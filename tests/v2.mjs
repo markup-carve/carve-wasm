@@ -178,6 +178,17 @@ test('the source exports read each option as write reads it', () => {
   }
   assert.ok(outcomes.size > 20)
 })
+test('C2-H-205 a strict source export keeps at most maxLosses losses', () => {
+  const source = '`<b>`{=html} `<b>`{=html}\n'
+  for (const [name, target] of [['toMarkdownWithOptions', 'markdown'], ['toPlainTextWithOptions', 'plain'], ['toAnsiWithOptions', 'ansi']]) {
+    for (const [maxLosses, suppressed] of [[0, 2], [1, 1], [undefined, 0]]) {
+      const options = maxLosses === undefined ? { strictLosses: true } : { strictLosses: true, maxLosses }
+      for (const call of [() => wasm[name](source, options), () => wasm.write(wasm.parse(source), target, options)]) {
+        assert.throws(call, error => error.diagnostics.length === 2 - suppressed && error.suppressedDiagnostics === suppressed, `${name} ${maxLosses}`)
+      }
+    }
+  }
+})
 test('C2-A-012 encodeEnvelope and validateTree pass through the JSON boundary', () => {
   const tree = wasm.parse('Hello')
   const validated = JSON.parse(wasm.call(JSON.stringify({ call: 'validateTree', tree })))
