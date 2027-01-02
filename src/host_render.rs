@@ -22,12 +22,25 @@ struct HostContext {
     registered: Vec<(String, String)>,
 }
 
-/// The declarations of a tree, or of an envelope and its document.
 #[derive(Default, serde::Deserialize)]
 struct Declared {
     #[serde(default)]
     extensions: Vec<ExtensionDeclaration>,
-    document: Option<Box<Declared>>,
+}
+
+#[derive(Default, serde::Deserialize)]
+struct Envelope {
+    document: Declared,
+}
+
+/// The declarations in the JSON of a tree, or of an envelope and its document. Each list is read
+/// on its own: a malformed one gives none, and the tree reader reports its error.
+fn declarations(json: &str) -> Vec<ExtensionDeclaration> {
+    let outer: Declared = serde_json::from_str(json).unwrap_or_default();
+    let inner: Envelope = serde_json::from_str(json).unwrap_or_default();
+    let mut rows = outer.extensions;
+    rows.extend(inner.document.extensions);
+    rows
 }
 
 /// A JS function the engine calls during the render.
@@ -122,19 +135,14 @@ impl DocumentTransform for HostFunction {
             .call1(&JsValue::NULL, &arg)
             .map_err(|e| host_error(js_message(&e)))?;
         let next = json_text(&result).map_err(|e| host_error(js_message(&e)))?;
-        let declared = serde_json::from_str::<Declared>(&next).unwrap_or_default();
-        let inner = declared.document.unwrap_or_default();
         let mut context = self.context.lock().map_err(host_error)?;
         // A required extension is accepted only with a registration (C2-X-003).
-        let known: Vec<_> = declared
-            .extensions
-            .iter()
-            .chain(&inner.extensions)
+        let known: Vec<_> = declarations(&next)
+            .into_iter()
             .filter(|row| {
                 let mut registered = context.registered.iter();
                 registered.any(|(name, version)| *name == row.name && *version == row.version)
             })
-            .cloned()
             .collect();
         let mut read = TreeReadOptions::default();
         read.extensions = &known;

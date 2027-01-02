@@ -159,6 +159,17 @@ test('a required extension needs a renderer for its name and version', () => {
   }
 })
 
+test('a malformed document does not hide the declarations of its envelope', () => {
+  const tree = noteTree({}, {}, { required: true })
+  const partial = noteTree({}, {}, { required: true, slots: undefined })
+  for (const [document, message] of [[partial, '/extensions: envelope and document extension declarations differ'], ['x', '/type: required field is missing']]) {
+    const result = renderNote({ astVersion: '3.0', extensions: tree.extensions, document })
+    assert.equal(result.html, '<p>Hi</p>')
+    assert.equal(result.diagnostics.length, 1)
+    assert.ok(result.diagnostics[0].message.endsWith(`failed: ${message}`), result.diagnostics[0].message)
+  }
+})
+
 test('a failing renderer or transform keeps the fallback and reports it', () => {
   const boom = () => { throw new Error('callback failed') }
   const failed = wasm.toHtmlWithRenderers(MERMAID, { transforms: [claim], renderers: { 'ex.mermaid': boom } })
